@@ -73,6 +73,7 @@ public class ElevenLabsEngine : ITtsEngine
     public async Task<AudioData> SynthesizeAsync(string text, string voiceId, SynthParams parameters)
     {
         if (!IsConfigured) return AudioData.Empty;
+		if (!HasSpeakableText(text)) return AudioData.Empty;
 
         var body = new
         {
@@ -103,6 +104,15 @@ public class ElevenLabsEngine : ITtsEngine
         var mp3Bytes = await response.Content.ReadAsByteArrayAsync();
         return await AudioDecoder.DecodeAsync(mp3Bytes);
     }
+
+	private static readonly System.Text.RegularExpressions.Regex AudioTagRegex = new(@"\[[^\]]*\]", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+	private static bool HasSpeakableText(string text)
+	{
+		if (string.IsNullOrWhiteSpace(text)) return false;
+		var stripped = AudioTagRegex.Replace(text, string.Empty);
+		return stripped.Any(c => char.IsLetterOrDigit(c) || char.IsPunctuation(c));
+	}
 
     public async Task<IReadOnlyList<VoiceInfo>> GetVoicesAsync()
     {

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.0] - 2026-12-23
+
+### Other
+- Code style changes + other stuff ([`e62d743`](https://github.com/EvaisaDev/OpenSpeaker/commit/e62d743))
+  - added fish s3-pro and s3-pro-free
+  - Chat messages are now read in the order they were sent (hopefully)
+  - A failed message can no longer stop the whole tts queue
+  - Deleted messages are now skipped while processing
+  - Clearing and skipping while the queue is paused now also affects the next message
+  - There is now a resume button in the UI
+  - The program should lag less when chat is wilding.
+  - Fixed UI issue in the login screen
+  - Cleaned up the logs
+  - A bunch of code style changes (ran a formatter thing on the entire code base)
+- Fix empty text elevenlabs ([`c151551`](https://github.com/EvaisaDev/OpenSpeaker/commit/c151551))
+
 ## [0.8.0] - 2026-11-20
 
 ### Other
@@ -312,6 +328,7 @@ _No notable changes._
 - improvements ([`77f4b1f`](https://github.com/EvaisaDev/OpenSpeaker/commit/77f4b1f))
 - WIP ([`7c22dbc`](https://github.com/EvaisaDev/OpenSpeaker/commit/7c22dbc))
 - Initial commit ([`52f0c5d`](https://github.com/EvaisaDev/OpenSpeaker/commit/52f0c5d))
+
 
 
 

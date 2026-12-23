@@ -1,5 +1,7 @@
-namespace OpenSpeaker.Chat;
-public interface IChatCommandHandler
+namespace OpenSpeaker.Processing.Chat
 {
-    Task<bool> HandleAsync(string twitchId, string username, List<string> roles, string rawMessage);
+	internal interface IChatCommandHandler
+	{
+		Task<bool> HandleAsync(string twitchId, string username, List<string> roles, string rawMessage);
+	}
 }

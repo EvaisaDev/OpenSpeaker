@@ -1,161 +1,170 @@
+using System.Diagnostics.CodeAnalysis;
 using Fleck;
 using Newtonsoft.Json;
 using OpenSpeaker.Data;
 using OpenSpeaker.Infrastructure.Logging;
-namespace OpenSpeaker.Api;
-
-public class WebSocketServer : IDisposable
+using OpenSpeaker.Models;
+namespace OpenSpeaker.Integrations.Api
 {
-    private Fleck.WebSocketServer? _server;
-    private readonly WebSocketCommandRouter _router;
-    private readonly SettingsRepository _settingsRepo;
-    private readonly IAppLogger _logger;
-    private readonly List<IWebSocketConnection> _connections = new();
-    private readonly object _connectionsLock = new();
+	internal sealed class WebSocketServer(WebSocketCommandRouter router, SettingsRepository settingsRepo, IAppLogger logger) : IDisposable
+	{
+		private Fleck.WebSocketServer? _server;
+		private readonly WebSocketCommandRouter _router = router;
+		private readonly SettingsRepository _settingsRepo = settingsRepo;
+		private readonly IAppLogger _logger = logger;
+		private readonly List<IWebSocketConnection> _connections = [];
+		private readonly object _connectionsLock = new();
 
-    public bool IsRunning { get; private set; } = false;
-    public event EventHandler<string>? ClientConnected;
-    public event EventHandler<string>? ClientDisconnected;
+		public bool IsRunning { get; private set; }
+		public event EventHandler<string>? ClientConnected;
+		public event EventHandler<string>? ClientDisconnected;
 
-    public WebSocketServer(WebSocketCommandRouter router, SettingsRepository settingsRepo, IAppLogger logger)
-    {
-        _router = router;
-        _settingsRepo = settingsRepo;
-        _logger = logger;
-    }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		public void Start()
+		{
+			if (IsRunning)
+			{
+				return;
+			}
 
-    public void Start()
-    {
-        if (IsRunning) return;
+			WebSocketServerSettings settings = _settingsRepo.GetSettings().WebSocketServer;
+			string url = $"ws://{settings.Address}:{settings.Port}";
 
-        var settings = _settingsRepo.GetSettings().WebSocketServer;
-        var url = $"ws://{settings.Address}:{settings.Port}";
+			FleckLog.LogAction = (level, message, ex) =>
+			{
+				string text = $"[Fleck] {message}";
+				switch (level)
+				{
+					case LogLevel.Debug: _logger.Debug(text); break;
+					case LogLevel.Info: _logger.Info(text); break;
+					case LogLevel.Warn: _logger.Warn(text); break;
+					case LogLevel.Error: _logger.Error(text, ex); break;
+					default: break;
+				}
+			};
+			FleckLog.Level = LogLevel.Debug;
 
-        FleckLog.LogAction = (level, message, ex) =>
-        {
-            var text = $"[Fleck] {message}";
-            switch (level)
-            {
-                case LogLevel.Debug: _logger.Debug(text); break;
-                case LogLevel.Info:  _logger.Info(text);  break;
-                case LogLevel.Warn:  _logger.Warn(text);  break;
-                case LogLevel.Error: _logger.Error(text, ex); break;
-            }
-        };
-        FleckLog.Level = LogLevel.Debug;
+			_server = new Fleck.WebSocketServer(url);
+			try
+			{
+				_server.Start(socket =>
+				{
+					socket.OnOpen = () =>
+					{
+						lock (_connectionsLock) { _connections.Add(socket); }
 
-        _server = new Fleck.WebSocketServer(url);
-        try
-        {
-        _server.Start(socket =>
-        {
-            socket.OnOpen = () =>
-            {
-                lock (_connectionsLock) { _connections.Add(socket); }
+						IWebSocketConnectionInfo info = socket.ConnectionInfo;
+						string headers = string.Join("; ", info.Headers.Select(h => $"{h.Key}: {h.Value}"));
+						_logger.Info($"[WS CONNECT] {info.ClientIpAddress}:{info.ClientPort}  path={info.Path}  host={info.Host}  origin={info.Origin}");
+						_logger.Debug($"[WS HEADERS] {headers}");
 
-                var info = socket.ConnectionInfo;
-                var headers = string.Join("; ", info.Headers.Select(h => $"{h.Key}: {h.Value}"));
-                _logger.Info($"[WS CONNECT] {info.ClientIpAddress}:{info.ClientPort}  path={info.Path}  host={info.Host}  origin={info.Origin}");
-                _logger.Debug($"[WS HEADERS] {headers}");
+						ClientConnected?.Invoke(this, info.ClientIpAddress);
+					};
 
-                ClientConnected?.Invoke(this, info.ClientIpAddress);
-            };
+					socket.OnClose = () =>
+					{
+						IWebSocketConnection? removed = null;
+						lock (_connectionsLock)
+						{
+							removed = socket;
+							_ = _connections.Remove(socket);
+						}
+						IWebSocketConnectionInfo info = socket.ConnectionInfo;
+						_logger.Info($"[WS DISCONNECT] {info.ClientIpAddress}:{info.ClientPort}  path={info.Path}  remaining={_connections.Count}");
+						ClientDisconnected?.Invoke(this, string.Empty);
+					};
 
-            socket.OnClose = () =>
-            {
-                IWebSocketConnection? removed = null;
-                lock (_connectionsLock)
-                {
-                    removed = socket;
-                    _connections.Remove(socket);
-                }
-                var info = socket.ConnectionInfo;
-                _logger.Info($"[WS DISCONNECT] {info.ClientIpAddress}:{info.ClientPort}  path={info.Path}  remaining={_connections.Count}");
-                ClientDisconnected?.Invoke(this, string.Empty);
-            };
+					socket.OnMessage = async message =>
+					{
+						_logger.Debug($"[WS RECV] {message}");
+						try
+						{
+							ApiResponse response = await HandleMessageAsync(message).ConfigureAwait(true);
+							string json = JsonConvert.SerializeObject(response);
+							_logger.Debug($"[WS SEND] {json}");
+							_ = socket.Send(json);
+						}
+						catch (Exception ex)
+						{
+							_logger.Error($"[WS] Message handler threw for: {message}", ex);
+						}
+					};
 
-            var userAgent = socket.ConnectionInfo.Headers.TryGetValue("User-Agent", out var ua) ? ua : null;
+					socket.OnError = ex =>
+					{
+						IWebSocketConnectionInfo info = socket.ConnectionInfo;
+						_logger.Error($"[WS ERROR] {info.ClientIpAddress}:{info.ClientPort} - {ex.GetType().Name}: {ex.Message}", ex);
+					};
+				});
+			}
+			catch (Exception ex)
+			{
+				_server?.Dispose();
+				_server = null;
+				_logger.Warn($"[WS] Server could not bind to {url}: {ex.Message}. WebSocket commands will be unavailable.");
+				return;
+			}
 
-            socket.OnMessage = async message =>
-            {
-                _logger.Debug($"[WS RECV] {message}");
-                try
-                {
-                    var response = await HandleMessageAsync(message, userAgent);
-                    var json = JsonConvert.SerializeObject(response);
-                    _logger.Debug($"[WS SEND] {json}");
-                    _ = socket.Send(json);
-                }
-                catch (Exception ex)
-                {
-                    _logger.Error($"[WS] Message handler threw for: {message}", ex);
-                }
-            };
+			IsRunning = true;
+			_logger.Info($"[WS] Server listening on {url}");
+		}
 
-            socket.OnError = ex =>
-            {
-                var info = socket.ConnectionInfo;
-                _logger.Error($"[WS ERROR] {info.ClientIpAddress}:{info.ClientPort} - {ex.GetType().Name}: {ex.Message}", ex);
-            };
-        });
-        }
-        catch (Exception ex)
-        {
-            _server?.Dispose();
-            _server = null;
-            _logger.Warn($"[WS] Server could not bind to {url}: {ex.Message}. WebSocket commands will be unavailable.");
-            return;
-        }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		private async Task<ApiResponse> HandleMessageAsync(string message)
+		{
+			BaseRequest request;
+			try { request = WebSocketCommandRouter.ParseRequest(message); }
+			catch (Exception ex) { _logger.Warn($"[WS] Invalid JSON: {ex.Message}"); return ApiResponse.Err(string.Empty, "Invalid JSON"); }
 
-        IsRunning = true;
-        _logger.Info($"[WS] Server listening on {url}");
-    }
+			return await _router.RouteAsync(request).ConfigureAwait(true);
+		}
 
-    private async Task<ApiResponse> HandleMessageAsync(string message, string? userAgent = null)
-    {
-        BaseRequest request;
-        try { request = WebSocketCommandRouter.ParseRequest(message); }
-        catch (Exception ex) { _logger.Warn($"[WS] Invalid JSON: {ex.Message}"); return ApiResponse.Err(string.Empty, "Invalid JSON"); }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		public void Broadcast(string message)
+		{
+			List<IWebSocketConnection> snapshot;
+			lock (_connectionsLock) { snapshot = [.. _connections]; }
+			foreach (IWebSocketConnection conn in snapshot)
+			{
+				try
+				{
+					_logger.Debug($"[WS BROADCAST] {message}");
+					_ = conn.Send(message);
+				}
+				catch (Exception ex)
+				{
+					_logger.Warn($"[WS] Broadcast failed: {ex.Message}");
+				}
+			}
+		}
 
-        return await _router.RouteAsync(request, userAgent);
-    }
+		public void Stop()
+		{
+			if (!IsRunning)
+			{
+				return;
+			}
 
-    public void Broadcast(string message)
-    {
-        List<IWebSocketConnection> snapshot;
-        lock (_connectionsLock) { snapshot = new List<IWebSocketConnection>(_connections); }
-        foreach (var conn in snapshot)
-        {
-            try
-            {
-                _logger.Debug($"[WS BROADCAST] {message}");
-                _ = conn.Send(message);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warn($"[WS] Broadcast failed: {ex.Message}");
-            }
-        }
-    }
+			List<IWebSocketConnection> snapshot;
+			lock (_connectionsLock)
+			{
+				snapshot = [.. _connections];
+				_connections.Clear();
+			}
+			foreach (IWebSocketConnection c in snapshot)
+			{
+				c.Close();
+			}
 
-    public void Stop()
-    {
-        if (!IsRunning) return;
+			_server?.Dispose();
+			_server = null;
+			IsRunning = false;
+			_logger.Info("[WS] Server stopped.");
+		}
 
-        List<IWebSocketConnection> snapshot;
-        lock (_connectionsLock)
-        {
-            snapshot = new List<IWebSocketConnection>(_connections);
-            _connections.Clear();
-        }
-        foreach (var c in snapshot)
-            c.Close();
-
-        _server?.Dispose();
-        _server = null;
-        IsRunning = false;
-        _logger.Info("[WS] Server stopped.");
-    }
-
-    public void Dispose() => Stop();
+		public void Dispose()
+		{
+			Stop();
+		}
+	}
 }

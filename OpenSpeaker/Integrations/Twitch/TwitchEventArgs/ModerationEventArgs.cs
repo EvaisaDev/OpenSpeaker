@@ -1,15 +1,16 @@
-namespace OpenSpeaker.Twitch.TwitchEventArgs;
-
-public class MessageDeletedEventArgs : EventArgs
+namespace OpenSpeaker.Integrations.Twitch.TwitchEventArgs
 {
-    public string UserId { get; init; } = string.Empty;
-    public string Username { get; init; } = string.Empty;
-    public string MessageId { get; init; } = string.Empty;
-}
+	internal sealed class MessageDeletedEventArgs : EventArgs
+	{
+		public string UserId { get; init; } = string.Empty;
+		public string Username { get; init; } = string.Empty;
+		public string MessageId { get; init; } = string.Empty;
+	}
 
-public class UserBannedEventArgs : EventArgs
-{
-    public string UserId { get; init; } = string.Empty;
-    public string Username { get; init; } = string.Empty;
-    public bool IsPermanent { get; init; }
+	internal sealed class UserBannedEventArgs : EventArgs
+	{
+		public string UserId { get; init; } = string.Empty;
+		public string Username { get; init; } = string.Empty;
+		public bool IsPermanent { get; init; }
+	}
 }

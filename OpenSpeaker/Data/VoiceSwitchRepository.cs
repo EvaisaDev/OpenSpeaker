@@ -1,34 +1,38 @@
 using LiteDB;
 using OpenSpeaker.Models;
-namespace OpenSpeaker.Data;
-
-public class VoiceSwitchRepository
+namespace OpenSpeaker.Data
 {
-	private readonly DatabaseContext _db;
-	private volatile List<VoiceSwitch>? _cache;
-
-	public VoiceSwitchRepository(DatabaseContext db) { _db = db; }
-
-	public List<VoiceSwitch> GetAll() =>
-		_cache ??= _db.VoiceSwitches.FindAll().ToList();
-
-	public void Insert(VoiceSwitch s)
+	internal sealed class VoiceSwitchRepository(DatabaseContext db)
 	{
-		_db.VoiceSwitches.Insert(s);
-		_cache = null;
-	}
+		private readonly DatabaseContext _db = db;
+		private volatile List<VoiceSwitch>? _cache;
 
-	public void Upsert(VoiceSwitch s)
-	{
-		_db.VoiceSwitches.Upsert(s);
-		_cache = null;
-	}
+		public List<VoiceSwitch> GetAll()
+		{
+			return _cache ??= [.. _db.VoiceSwitches.FindAll()];
+		}
 
-	public void Delete(ObjectId id)
-	{
-		_db.VoiceSwitches.Delete(id);
-		_cache = null;
-	}
+		public void Insert(VoiceSwitch s)
+		{
+			_ = _db.VoiceSwitches.Insert(s);
+			_cache = null;
+		}
 
-	public void Invalidate() => _cache = null;
+		public void Upsert(VoiceSwitch s)
+		{
+			_ = _db.VoiceSwitches.Upsert(s);
+			_cache = null;
+		}
+
+		public void Delete(ObjectId id)
+		{
+			_ = _db.VoiceSwitches.Delete(id);
+			_cache = null;
+		}
+
+		public void Invalidate()
+		{
+			_cache = null;
+		}
+	}
 }

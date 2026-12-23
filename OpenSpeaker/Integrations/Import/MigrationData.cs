@@ -1,17 +1,18 @@
-namespace OpenSpeaker.Import;
-
-public record MigrationEngineConfig(
-    string TargetEngineId,
-    IReadOnlyDictionary<string, string> FieldMap
-);
-
-public record MigrationData(
-    IReadOnlyDictionary<string, string> VoiceEngineRemap,
-    IReadOnlyDictionary<string, MigrationEngineConfig> EngineConfigs
-)
+namespace OpenSpeaker.Integrations.Import
 {
-    public static readonly MigrationData Empty = new(
-        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
-        new Dictionary<string, MigrationEngineConfig>(StringComparer.OrdinalIgnoreCase)
-    );
+	internal sealed record MigrationEngineConfig(
+		string TargetEngineId,
+		IReadOnlyDictionary<string, string> FieldMap
+	);
+
+	internal sealed record MigrationData(
+		IReadOnlyDictionary<string, string> VoiceEngineRemap,
+		IReadOnlyDictionary<string, MigrationEngineConfig> EngineConfigs
+	)
+	{
+		public static readonly MigrationData Empty = new(
+			new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+			new Dictionary<string, MigrationEngineConfig>(StringComparer.OrdinalIgnoreCase)
+		);
+	}
 }

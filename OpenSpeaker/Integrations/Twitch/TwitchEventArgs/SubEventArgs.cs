@@ -1,9 +1,11 @@
-namespace OpenSpeaker.Twitch.TwitchEventArgs;
-public class SubEventArgs : EventArgs
+namespace OpenSpeaker.Integrations.Twitch.TwitchEventArgs
 {
-    public string UserId { get; init; } = string.Empty;
-    public string Username { get; init; } = string.Empty;
-    public string Tier { get; init; } = "1000";
-    public bool IsGift { get; init; }
-    public int CumulativeMonths { get; init; }
+	internal sealed class SubEventArgs : EventArgs
+	{
+		public string UserId { get; init; } = string.Empty;
+		public string Username { get; init; } = string.Empty;
+		public string Tier { get; init; } = "1000";
+		public bool IsGift { get; init; }
+		public int CumulativeMonths { get; init; }
+	}
 }

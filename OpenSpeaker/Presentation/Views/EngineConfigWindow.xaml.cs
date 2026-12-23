@@ -1,12 +1,13 @@
 using System.Windows;
-using OpenSpeaker.ViewModels;
-namespace OpenSpeaker.Views;
-
-public partial class EngineConfigWindow : Window
+using OpenSpeaker.Presentation.ViewModels;
+namespace OpenSpeaker.Presentation.Views
 {
-    public EngineConfigWindow(EngineConfigViewModel vm)
-    {
-        InitializeComponent();
-        DataContext = vm;
-    }
+	internal sealed partial class EngineConfigWindow : Window
+	{
+		public EngineConfigWindow(EngineConfigViewModel vm)
+		{
+			InitializeComponent();
+			DataContext = vm;
+		}
+	}
 }

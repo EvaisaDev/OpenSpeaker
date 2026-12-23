@@ -1,31 +1,41 @@
-namespace OpenSpeaker.Input;
-
-public sealed class KeyChord
+namespace OpenSpeaker.Infrastructure.Input
 {
-    public static readonly KeyChord Empty = new(Array.Empty<int[]>());
+	internal sealed class KeyChord(int[][] groups)
+	{
+		public static readonly KeyChord Empty = new([]);
 
-    private readonly int[][] _groups;
+		private readonly int[][] _groups = groups;
 
-    public KeyChord(int[][] groups) => _groups = groups;
+		public bool IsEmpty => _groups.Length == 0;
 
-    public bool IsEmpty => _groups.Length == 0;
+		public IReadOnlyList<int[]> Groups => _groups;
 
-    public IReadOnlyList<int[]> Groups => _groups;
+		public bool IsSatisfiedBy(HashSet<int> down)
+		{
+			if (_groups.Length == 0)
+			{
+				return false;
+			}
 
-    public bool IsSatisfiedBy(HashSet<int> down)
-    {
-        if (_groups.Length == 0) return false;
-        foreach (var group in _groups)
-        {
-            var hit = false;
-            foreach (var vk in group)
-            {
-                if (!down.Contains(vk)) continue;
-                hit = true;
-                break;
-            }
-            if (!hit) return false;
-        }
-        return true;
-    }
+			foreach (int[] group in _groups)
+			{
+				bool hit = false;
+				foreach (int vk in group)
+				{
+					if (!down.Contains(vk))
+					{
+						continue;
+					}
+
+					hit = true;
+					break;
+				}
+				if (!hit)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+	}
 }

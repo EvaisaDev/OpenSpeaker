@@ -1,67 +1,87 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using OpenSpeaker.Models;
-namespace OpenSpeaker.Services;
-
-public class ProfileService
+namespace OpenSpeaker.Services
 {
-    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+	internal sealed class ProfileService(string dataDir)
+	{
+		private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
-    private readonly string _dataDir;
-    private readonly string _manifestPath;
+		private readonly string _dataDir = dataDir;
+		private readonly string _manifestPath = Path.Combine(dataDir, "profiles.json");
 
-    public ProfileService(string dataDir)
-    {
-        _dataDir = dataDir;
-        _manifestPath = Path.Combine(dataDir, "profiles.json");
-    }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		public ProfileManifest Load()
+		{
+			if (!File.Exists(_manifestPath))
+			{
+				return new ProfileManifest();
+			}
 
-    public ProfileManifest Load()
-    {
-        if (!File.Exists(_manifestPath)) return new ProfileManifest();
-        try { return JsonSerializer.Deserialize<ProfileManifest>(File.ReadAllText(_manifestPath)) ?? new ProfileManifest(); }
-        catch
-        {
-            TryBackupCorruptManifest();
-            return new ProfileManifest();
-        }
-    }
+			try { return JsonSerializer.Deserialize<ProfileManifest>(File.ReadAllText(_manifestPath)) ?? new ProfileManifest(); }
+			catch
+			{
+				TryBackupCorruptManifest();
+				return new ProfileManifest();
+			}
+		}
 
-    private void TryBackupCorruptManifest()
-    {
-        try
-        {
-            if (!File.Exists(_manifestPath)) return;
-            var backup = _manifestPath + ".corrupt-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
-            File.Copy(_manifestPath, backup, overwrite: true);
-        }
-        catch { }
-    }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		private void TryBackupCorruptManifest()
+		{
+			try
+			{
+				if (!File.Exists(_manifestPath))
+				{
+					return;
+				}
 
-    public void Save(ProfileManifest manifest) =>
-        File.WriteAllText(_manifestPath, JsonSerializer.Serialize(manifest, JsonOpts));
+				string backup = _manifestPath + ".corrupt-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.CurrentCulture);
+				File.Copy(_manifestPath, backup, overwrite: true);
+			}
+			catch { }
+		}
 
-    public string GetDbPath(string profileName)
-    {
-        if (profileName == "Default") return Path.Combine(_dataDir, "openspeaker.db");
-        return Path.Combine(_dataDir, "profile_" + Sanitize(profileName) + ".db");
-    }
+		public void Save(ProfileManifest manifest)
+		{
+			File.WriteAllText(_manifestPath, JsonSerializer.Serialize(manifest, JsonOpts));
+		}
 
-    public void SetActive(string name)
-    {
-        var m = Load(); m.ActiveProfile = name; Save(m);
-    }
+		public string GetDbPath(string profileName)
+		{
+			return profileName == "Default"
+				? Path.Combine(_dataDir, "openspeaker.db")
+				: Path.Combine(_dataDir, "profile_" + Sanitize(profileName) + ".db");
+		}
 
-    public bool AddProfile(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        var m = Load();
-        if (m.Profiles.Contains(name)) return false;
-        m.Profiles.Add(name);
-        Save(m);
-        return true;
-    }
+		public void SetActive(string name)
+		{
+			ProfileManifest m = Load(); m.ActiveProfile = name; Save(m);
+		}
 
-    private static string Sanitize(string name) =>
-        new string(name.Where(c => char.IsLetterOrDigit(c) || c == '_').ToArray());
+		public bool AddProfile(string name)
+		{
+			if (string.IsNullOrWhiteSpace(name))
+			{
+				return false;
+			}
+
+			ProfileManifest m = Load();
+			if (m.Profiles.Contains(name))
+			{
+				return false;
+			}
+
+			m.Profiles.Add(name);
+			Save(m);
+			return true;
+		}
+
+		private static string Sanitize(string name)
+		{
+			return new string([.. name.Where(c => char.IsLetterOrDigit(c) || c == '_')]);
+		}
+	}
 }

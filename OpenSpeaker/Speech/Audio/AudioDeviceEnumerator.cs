@@ -1,42 +1,39 @@
+using System.Globalization;
 using NAudio.Wave;
 using OpenSpeaker.Infrastructure.Logging;
-namespace OpenSpeaker.Audio;
-public class AudioDeviceEnumerator
+namespace OpenSpeaker.Speech.Audio
 {
-    private readonly IAppLogger? _logger;
+	internal sealed class AudioDeviceEnumerator(IAppLogger? logger = null)
+	{
+		private readonly IAppLogger? _logger = logger;
 
-    public AudioDeviceEnumerator(IAppLogger? logger = null)
-    {
-        _logger = logger;
-    }
+		public IReadOnlyList<AudioDeviceInfo> GetOutputDevices()
+		{
+			List<AudioDeviceInfo> devices = [new AudioDeviceInfo { Id = string.Empty, Name = "System Default", IsDefault = true }];
 
-    public IReadOnlyList<AudioDeviceInfo> GetOutputDevices()
-    {
-        var devices = new List<AudioDeviceInfo>();
-        devices.Add(new AudioDeviceInfo { Id = string.Empty, Name = "System Default", IsDefault = true });
+			_logger?.Info($"AUDIO :: WaveOut.DeviceCount = {WaveOut.DeviceCount}");
+			for (int i = 0; i < WaveOut.DeviceCount; i++)
+			{
+				WaveOutCapabilities caps = WaveOut.GetCapabilities(i);
+				_logger?.Info($"AUDIO :: Output device {i}: {caps.ProductName}");
+				devices.Add(new AudioDeviceInfo { Id = i.ToString(CultureInfo.CurrentCulture), Name = caps.ProductName, IsDefault = false });
+			}
 
-        _logger?.Info($"AUDIO :: WaveOut.DeviceCount = {WaveOut.DeviceCount}");
-        for (int i = 0; i < WaveOut.DeviceCount; i++)
-        {
-            var caps = WaveOut.GetCapabilities(i);
-            _logger?.Info($"AUDIO :: Output device {i}: {caps.ProductName}");
-            devices.Add(new AudioDeviceInfo { Id = i.ToString(), Name = caps.ProductName, IsDefault = false });
-        }
+			_logger?.Info($"AUDIO :: Total output devices loaded: {devices.Count}");
+			return devices;
+		}
 
-        _logger?.Info($"AUDIO :: Total output devices loaded: {devices.Count}");
-        return devices;
-    }
+		public static IReadOnlyList<AudioDeviceInfo> GetInputDevices()
+		{
+			List<AudioDeviceInfo> devices = [];
 
-    public IReadOnlyList<AudioDeviceInfo> GetInputDevices()
-    {
-        var devices = new List<AudioDeviceInfo>();
+			for (int i = 0; i < WaveIn.DeviceCount; i++)
+			{
+				WaveInCapabilities caps = WaveIn.GetCapabilities(i);
+				devices.Add(new AudioDeviceInfo { Id = i.ToString(CultureInfo.CurrentCulture), Name = caps.ProductName, IsDefault = i == 0 });
+			}
 
-        for (int i = 0; i < WaveIn.DeviceCount; i++)
-        {
-            var caps = WaveIn.GetCapabilities(i);
-            devices.Add(new AudioDeviceInfo { Id = i.ToString(), Name = caps.ProductName, IsDefault = i == 0 });
-        }
-
-        return devices;
-    }
+			return devices;
+		}
+	}
 }

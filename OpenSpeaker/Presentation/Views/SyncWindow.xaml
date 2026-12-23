@@ -1,4 +1,4 @@
-<Window x:Class="OpenSpeaker.Views.SyncWindow"
+<Window x:Class="OpenSpeaker.Presentation.Views.SyncWindow" x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="{DynamicResource Sync.Title}" Width="560" Height="560"

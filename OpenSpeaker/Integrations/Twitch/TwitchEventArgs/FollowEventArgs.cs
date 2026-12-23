@@ -1,6 +1,8 @@
-namespace OpenSpeaker.Twitch.TwitchEventArgs;
-public class FollowEventArgs : EventArgs
+namespace OpenSpeaker.Integrations.Twitch.TwitchEventArgs
 {
-    public string UserId { get; init; } = string.Empty;
-    public string Username { get; init; } = string.Empty;
+	internal sealed class FollowEventArgs : EventArgs
+	{
+		public string UserId { get; init; } = string.Empty;
+		public string Username { get; init; } = string.Empty;
+	}
 }

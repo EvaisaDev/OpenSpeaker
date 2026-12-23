@@ -1,42 +1,39 @@
 using OpenSpeaker.Data;
 using OpenSpeaker.Models;
-using OpenSpeaker.TTS;
-namespace OpenSpeaker.Queue;
-
-public record ResolvedVoice(ITtsEngine Engine, string VoiceId, SynthParams Params, string DeviceId, string AliasName, int Volume = 100, bool LowercaseText = false);
-
-public class VoiceResolver
+using OpenSpeaker.Speech.TTS;
+namespace OpenSpeaker.Processing.Queue
 {
-    private readonly TtsEngineRegistry _engineRegistry;
-    private readonly VoiceAliasRepository _aliasRepo;
+	internal sealed record ResolvedVoice(ITtsEngine Engine, string VoiceId, SynthParams Params, string DeviceId, string AliasName, int Volume = 100, bool LowercaseText = false);
 
-    public VoiceResolver(TtsEngineRegistry engineRegistry, VoiceAliasRepository aliasRepo)
-    {
-        _engineRegistry = engineRegistry;
-        _aliasRepo = aliasRepo;
-    }
-
-    public ResolvedVoice? Resolve(TtsQueueItem item, AppSettings settings)
-    {
-        if (!string.IsNullOrEmpty(item.StickyVoiceEngineId))
-        {
-            var stickyEngine = _engineRegistry.GetEngine(item.StickyVoiceEngineId) ?? _engineRegistry.GetDefaultEngine();
-            return new ResolvedVoice(stickyEngine, item.StickyVoiceId, SynthParams.Empty, settings.AudioOutputDeviceId, item.VoiceAliasName);
-        }
-
-		return ResolveAlias(item.VoiceAliasName, settings);
-	}
-
-	public ResolvedVoice ResolveAlias(string aliasName, AppSettings settings)
+	internal sealed class VoiceResolver(TtsEngineRegistry engineRegistry, VoiceAliasRepository aliasRepo)
 	{
-        var alias = _aliasRepo.GetByName(aliasName)
-            ?? _aliasRepo.GetByName(settings.DefaultVoiceAlias);
-        if (alias == null || string.IsNullOrEmpty(alias.VoiceId))
-            return new ResolvedVoice(_engineRegistry.GetDefaultEngine(), string.Empty, SynthParams.Empty, settings.AudioOutputDeviceId, aliasName);
+		private readonly TtsEngineRegistry _engineRegistry = engineRegistry;
+		private readonly VoiceAliasRepository _aliasRepo = aliasRepo;
 
-        var engine = _engineRegistry.GetEngine(alias.EngineId) ?? _engineRegistry.GetDefaultEngine();
-        var deviceId = !string.IsNullOrEmpty(alias.OutputDeviceId) ? alias.OutputDeviceId : settings.AudioOutputDeviceId;
-        var resolvedName = !string.IsNullOrEmpty(alias.Name) ? alias.Name : aliasName;
-        return new ResolvedVoice(engine, alias.VoiceId, SynthParams.FromJson(alias.EngineParamsJson), deviceId, resolvedName, alias.Volume, alias.LowercaseText);
-    }
+		public ResolvedVoice? Resolve(TtsQueueItem item, AppSettings settings)
+		{
+			if (!string.IsNullOrEmpty(item.StickyVoiceEngineId))
+			{
+				ITtsEngine stickyEngine = _engineRegistry.GetEngine(item.StickyVoiceEngineId) ?? _engineRegistry.GetDefaultEngine();
+				return new ResolvedVoice(stickyEngine, item.StickyVoiceId, SynthParams.Empty, settings.AudioOutputDeviceId, item.VoiceAliasName);
+			}
+
+			return ResolveAlias(item.VoiceAliasName, settings);
+		}
+
+		public ResolvedVoice ResolveAlias(string aliasName, AppSettings settings)
+		{
+			VoiceAlias? alias = _aliasRepo.GetByName(aliasName)
+				?? _aliasRepo.GetByName(settings.DefaultVoiceAlias);
+			if (alias == null || string.IsNullOrEmpty(alias.VoiceId))
+			{
+				return new ResolvedVoice(_engineRegistry.GetDefaultEngine(), string.Empty, SynthParams.Empty, settings.AudioOutputDeviceId, aliasName);
+			}
+
+			ITtsEngine engine = _engineRegistry.GetEngine(alias.EngineId) ?? _engineRegistry.GetDefaultEngine();
+			string deviceId = !string.IsNullOrEmpty(alias.OutputDeviceId) ? alias.OutputDeviceId : settings.AudioOutputDeviceId;
+			string resolvedName = !string.IsNullOrEmpty(alias.Name) ? alias.Name : aliasName;
+			return new ResolvedVoice(engine, alias.VoiceId, SynthParams.FromJson(alias.EngineParamsJson), deviceId, resolvedName, alias.Volume, alias.LowercaseText);
+		}
+	}
 }

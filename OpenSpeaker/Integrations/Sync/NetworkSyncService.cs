@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -8,328 +9,404 @@ using Newtonsoft.Json.Linq;
 using OpenSpeaker.Core;
 using OpenSpeaker.Data;
 using OpenSpeaker.Infrastructure.Logging;
+using OpenSpeaker.Models;
 using OpenSpeaker.Services;
-namespace OpenSpeaker.Sync;
-
-public class NetworkSyncService : IDisposable
+namespace OpenSpeaker.Integrations.Sync
 {
-    private const string DiscoverType = "openspeaker-discover";
-    private const string AnnounceType = "openspeaker-instance";
-    private const string PullRequest = "OPENSPEAKER-SYNC-PULL/1";
-    private const int MaxPayloadBytes = 512 * 1024 * 1024;
-    private const int UdpConnReset = -1744830452;
+	internal sealed class NetworkSyncService(DatabaseContext db, SettingsRepository settingsRepo, IAppLogger logger) : IDisposable
+	{
+		private const string DiscoverType = "openspeaker-discover";
+		private const string AnnounceType = "openspeaker-instance";
+		private const string PullRequest = "OPENSPEAKER-SYNC-PULL/1";
+		private const int MaxPayloadBytes = 512 * 1024 * 1024;
+		private const int UdpConnReset = -1744830452;
 
-    private readonly DatabaseContext _db;
-    private readonly SettingsRepository _settingsRepo;
-    private readonly IAppLogger _logger;
-    private readonly string _sessionToken = Guid.NewGuid().ToString("N");
+		[SuppressMessage("Reliability", "CA2213", Justification = "The database context is owned by the bootstrapper.")]
+		private readonly DatabaseContext _db = db;
+		private readonly SettingsRepository _settingsRepo = settingsRepo;
+		private readonly IAppLogger _logger = logger;
+		private readonly string _sessionToken = Guid.NewGuid().ToString("N");
 
-    private UdpClient? _discovery;
-    private TcpListener? _transfer;
-    private CancellationTokenSource? _cts;
+		private UdpClient? _discovery;
+		[SuppressMessage("Reliability", "CA2213", Justification = "Released by Stop, which Dispose calls.")]
+		private TcpListener? _transfer;
+		[SuppressMessage("Reliability", "CA2213", Justification = "Cancelled by Stop; tokens may still be observed by in-flight work.")]
+		private CancellationTokenSource? _cts;
 
-    public int TransferPort { get; private set; }
-    public bool IsRunning { get; private set; }
+		public int TransferPort { get; private set; }
+		public bool IsRunning { get; private set; }
 
-    public NetworkSyncService(DatabaseContext db, SettingsRepository settingsRepo, IAppLogger logger)
-    {
-        _db = db;
-        _settingsRepo = settingsRepo;
-        _logger = logger;
-    }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		public void Start()
+		{
+			if (IsRunning)
+			{
+				return;
+			}
 
-    public void Start()
-    {
-        if (IsRunning) return;
-        _cts = new CancellationTokenSource();
+			_cts = new CancellationTokenSource();
 
-        try
-        {
-            _transfer = new TcpListener(IPAddress.Any, 0);
-            _transfer.Start();
-            TransferPort = ((IPEndPoint)_transfer.LocalEndpoint).Port;
-            _ = Task.Run(AcceptLoop);
-        }
-        catch (Exception ex)
-        {
-            _logger.Warn($"SYNC :: Transfer listener failed to start: {ex.Message}");
-            _transfer = null;
-        }
+			try
+			{
+				_transfer = new TcpListener(IPAddress.Any, 0);
+				_transfer.Start();
+				TransferPort = ((IPEndPoint)_transfer.LocalEndpoint).Port;
+				_ = Task.Run(AcceptLoop);
+			}
+			catch (Exception ex)
+			{
+				_logger.Warn($"SYNC :: Transfer listener failed to start: {ex.Message}");
+				_transfer = null;
+			}
 
-        try
-        {
-            _discovery = new UdpClient();
-            _discovery.ExclusiveAddressUse = false;
-            _discovery.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-            _discovery.Client.Bind(new IPEndPoint(IPAddress.Any, Constants.SyncDiscoveryPort));
-            _discovery.EnableBroadcast = true;
-            DisableConnReset(_discovery);
-            try { _discovery.JoinMulticastGroup(IPAddress.Parse(Constants.SyncMulticastAddress)); }
-            catch (Exception ex) { _logger.Debug($"SYNC :: Multicast join failed: {ex.Message}"); }
-            _ = Task.Run(DiscoveryLoop);
-        }
-        catch (Exception ex)
-        {
-            _logger.Warn($"SYNC :: Discovery listener failed to bind port {Constants.SyncDiscoveryPort}: {ex.Message}");
-            _discovery = null;
-        }
+			try
+			{
+				_discovery = new UdpClient
+				{
+					ExclusiveAddressUse = false
+				};
+				_discovery.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+				_discovery.Client.Bind(new IPEndPoint(IPAddress.Any, Constants.SyncDiscoveryPort));
+				_discovery.EnableBroadcast = true;
+				DisableConnReset(_discovery);
+				try { _discovery.JoinMulticastGroup(IPAddress.Parse(Constants.SyncMulticastAddress)); }
+				catch (Exception ex) { _logger.Debug($"SYNC :: Multicast join failed: {ex.Message}"); }
+				_ = Task.Run(DiscoveryLoop);
+			}
+			catch (Exception ex)
+			{
+				_logger.Warn($"SYNC :: Discovery listener failed to bind port {Constants.SyncDiscoveryPort}: {ex.Message}");
+				_discovery = null;
+			}
 
-        IsRunning = true;
-        _logger.Info($"SYNC :: Network sync ready (transfer port {TransferPort})");
-    }
+			IsRunning = true;
+			_logger.Info($"SYNC :: Network sync ready (transfer port {TransferPort})");
+		}
 
-    public void Stop()
-    {
-        if (!IsRunning) return;
-        IsRunning = false;
-        _cts?.Cancel();
-        try { _discovery?.Close(); } catch { }
-        try { _transfer?.Stop(); } catch { }
-        _discovery = null;
-        _transfer = null;
-    }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		public void Stop()
+		{
+			if (!IsRunning)
+			{
+				return;
+			}
 
-    private static void DisableConnReset(UdpClient client)
-    {
-        try { client.Client.IOControl((IOControlCode)UdpConnReset, new byte[] { 0, 0, 0, 0 }, null); }
-        catch { }
-    }
+			IsRunning = false;
+			_cts?.Cancel();
+			try { _discovery?.Close(); } catch { }
+			try { _transfer?.Stop(); } catch { }
+			_discovery = null;
+			_transfer = null;
+		}
 
-    private async Task DiscoveryLoop()
-    {
-        var client = _discovery!;
-        var token = _cts!.Token;
-        while (!token.IsCancellationRequested)
-        {
-            try
-            {
-                var result = await client.ReceiveAsync(token);
-                HandleDiscoveryDatagram(client, result);
-            }
-            catch (OperationCanceledException) { break; }
-            catch (ObjectDisposedException) { break; }
-            catch (SocketException) { }
-            catch (Exception ex) { _logger.Debug($"SYNC :: Discovery receive error: {ex.Message}"); }
-        }
-    }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		private static void DisableConnReset(UdpClient client)
+		{
+			try { _ = client.Client.IOControl((IOControlCode)UdpConnReset, [0, 0, 0, 0], null); }
+			catch { }
+		}
 
-    private void HandleDiscoveryDatagram(UdpClient client, UdpReceiveResult result)
-    {
-        JObject msg;
-        try { msg = JObject.Parse(Encoding.UTF8.GetString(result.Buffer)); }
-        catch { return; }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		private async Task DiscoveryLoop()
+		{
+			UdpClient client = _discovery!;
+			CancellationToken token = _cts!.Token;
+			while (!token.IsCancellationRequested)
+			{
+				try
+				{
+					UdpReceiveResult result = await client.ReceiveAsync(token).ConfigureAwait(true);
+					HandleDiscoveryDatagram(client, result);
+				}
+				catch (OperationCanceledException) { break; }
+				catch (ObjectDisposedException) { break; }
+				catch (SocketException) { }
+				catch (Exception ex) { _logger.Debug($"SYNC :: Discovery receive error: {ex.Message}"); }
+			}
+		}
 
-        if (msg["type"]?.ToString() != DiscoverType) return;
-        if (msg["session"]?.ToString() == _sessionToken) return;
-        if (_transfer == null) return;
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		private void HandleDiscoveryDatagram(UdpClient client, UdpReceiveResult result)
+		{
+			JObject msg;
+			try { msg = JObject.Parse(Encoding.UTF8.GetString(result.Buffer)); }
+			catch { return; }
 
-        var settings = _settingsRepo.GetSettings();
-        var reply = JsonConvert.SerializeObject(new
-        {
-            type = AnnounceType,
-            session = _sessionToken,
-            instanceId = settings.InstanceId,
-            instanceName = settings.InstanceName,
-            version = UpdateService.CurrentVersion,
-            port = TransferPort
-        });
-        var bytes = Encoding.UTF8.GetBytes(reply);
-        try { client.Send(bytes, bytes.Length, result.RemoteEndPoint); }
-        catch (Exception ex) { _logger.Debug($"SYNC :: Discovery reply failed: {ex.Message}"); }
-    }
+			if (msg["type"]?.ToString() != DiscoverType)
+			{
+				return;
+			}
 
-    private async Task AcceptLoop()
-    {
-        var listener = _transfer!;
-        var token = _cts!.Token;
-        while (!token.IsCancellationRequested)
-        {
-            TcpClient client;
-            try { client = await listener.AcceptTcpClientAsync(token); }
-            catch (OperationCanceledException) { break; }
-            catch (ObjectDisposedException) { break; }
-            catch (Exception ex) { _logger.Debug($"SYNC :: Accept error: {ex.Message}"); continue; }
-            _ = Task.Run(() => ServeClientAsync(client));
-        }
-    }
+			if (msg["session"]?.ToString() == _sessionToken)
+			{
+				return;
+			}
 
-    private async Task ServeClientAsync(TcpClient client)
-    {
-        using (client)
-        {
-            try
-            {
-                client.ReceiveTimeout = 10000;
-                var stream = client.GetStream();
-                var request = await ReadLineAsync(stream);
-                if (request != PullRequest) return;
+			if (_transfer == null)
+			{
+				return;
+			}
 
-                var remote = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
-                _logger.Info($"SYNC :: Sending database snapshot to {remote}");
-                var json = DatabaseSnapshot.Export(_db, UpdateService.CurrentVersion);
-                await WriteFramedAsync(stream, json);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warn($"SYNC :: Failed to serve snapshot: {ex.Message}");
-            }
-        }
-    }
+			AppSettings settings = _settingsRepo.GetSettings();
+			string reply = JsonConvert.SerializeObject(new
+			{
+				type = AnnounceType,
+				session = _sessionToken,
+				instanceId = settings.InstanceId,
+				instanceName = settings.InstanceName,
+				version = UpdateService.CurrentVersion,
+				port = TransferPort
+			});
+			byte[] bytes = Encoding.UTF8.GetBytes(reply);
+			try { _ = client.Send(bytes, bytes.Length, result.RemoteEndPoint); }
+			catch (Exception ex) { _logger.Debug($"SYNC :: Discovery reply failed: {ex.Message}"); }
+		}
 
-    public async Task<List<SyncInstanceInfo>> DiscoverAsync(TimeSpan timeout, CancellationToken cancel = default)
-    {
-        var found = new Dictionary<string, SyncInstanceInfo>();
-        using var probe = new UdpClient();
-        probe.ExclusiveAddressUse = false;
-        probe.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-        probe.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
-        probe.EnableBroadcast = true;
-        probe.MulticastLoopback = true;
-        DisableConnReset(probe);
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		private async Task AcceptLoop()
+		{
+			TcpListener listener = _transfer!;
+			CancellationToken token = _cts!.Token;
+			while (!token.IsCancellationRequested)
+			{
+				TcpClient client;
+				try { client = await listener.AcceptTcpClientAsync(token).ConfigureAwait(true); }
+				catch (OperationCanceledException) { break; }
+				catch (ObjectDisposedException) { break; }
+				catch (Exception ex) { _logger.Debug($"SYNC :: Accept error: {ex.Message}"); continue; }
+				_ = Task.Run(() => ServeClientAsync(client));
+			}
+		}
 
-        var request = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new { type = DiscoverType, session = _sessionToken }));
-        foreach (var target in DiscoveryTargets())
-        {
-            try { await probe.SendAsync(request, request.Length, target); }
-            catch (Exception ex) { _logger.Debug($"SYNC :: Probe to {target} failed: {ex.Message}"); }
-        }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		private async Task ServeClientAsync(TcpClient client)
+		{
+			using (client)
+			{
+				try
+				{
+					client.ReceiveTimeout = 10000;
+					NetworkStream stream = client.GetStream();
+					string request = await ReadLineAsync(stream).ConfigureAwait(true);
+					if (request != PullRequest)
+					{
+						return;
+					}
 
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        timeoutCts.CancelAfter(timeout);
-        while (!timeoutCts.IsCancellationRequested)
-        {
-            UdpReceiveResult result;
-            try { result = await probe.ReceiveAsync(timeoutCts.Token); }
-            catch (OperationCanceledException) { break; }
-            catch (SocketException) { continue; }
+					string remote = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
+					_logger.Info($"SYNC :: Sending database snapshot to {remote}");
+					string json = DatabaseSnapshot.Export(_db, UpdateService.CurrentVersion);
+					await WriteFramedAsync(stream, json).ConfigureAwait(true);
+				}
+				catch (Exception ex)
+				{
+					_logger.Warn($"SYNC :: Failed to serve snapshot: {ex.Message}");
+				}
+			}
+		}
 
-            var info = ParseAnnounce(result);
-            if (info != null && !found.ContainsKey(info.SessionToken))
-                found[info.SessionToken] = info;
-        }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		public async Task<List<SyncInstanceInfo>> DiscoverAsync(TimeSpan timeout, CancellationToken cancel = default)
+		{
+			Dictionary<string, SyncInstanceInfo> found = [];
+			using UdpClient probe = new();
+			probe.ExclusiveAddressUse = false;
+			probe.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+			probe.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
+			probe.EnableBroadcast = true;
+			probe.MulticastLoopback = true;
+			DisableConnReset(probe);
 
-        return found.Values.OrderBy(i => i.InstanceName, StringComparer.OrdinalIgnoreCase).ToList();
-    }
+			byte[] request = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new { type = DiscoverType, session = _sessionToken }));
+			foreach (IPEndPoint target in DiscoveryTargets())
+			{
+				try { _ = await probe.SendAsync(request, request.Length, target).ConfigureAwait(true); }
+				catch (Exception ex) { _logger.Debug($"SYNC :: Probe to {target} failed: {ex.Message}"); }
+			}
 
-    private SyncInstanceInfo? ParseAnnounce(UdpReceiveResult result)
-    {
-        try
-        {
-            var msg = JObject.Parse(Encoding.UTF8.GetString(result.Buffer));
-            if (msg["type"]?.ToString() != AnnounceType) return null;
-            var session = msg["session"]?.ToString() ?? string.Empty;
-            if (session == _sessionToken) return null;
-            var port = msg["port"]?.Value<int>() ?? 0;
-            if (port <= 0) return null;
-            return new SyncInstanceInfo(
-                session,
-                msg["instanceId"]?.ToString() ?? string.Empty,
-                msg["instanceName"]?.ToString() ?? "OpenSpeaker",
-                msg["version"]?.ToString() ?? string.Empty,
-                result.RemoteEndPoint.Address.ToString(),
-                port);
-        }
-        catch { return null; }
-    }
+			using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+			timeoutCts.CancelAfter(timeout);
+			while (!timeoutCts.IsCancellationRequested)
+			{
+				UdpReceiveResult result;
+				try { result = await probe.ReceiveAsync(timeoutCts.Token).ConfigureAwait(true); }
+				catch (OperationCanceledException) { break; }
+				catch (SocketException) { continue; }
 
-    private static IEnumerable<IPEndPoint> DiscoveryTargets()
-    {
-        var targets = new List<IPEndPoint>
-        {
-            new(IPAddress.Broadcast, Constants.SyncDiscoveryPort),
-            new(IPAddress.Parse(Constants.SyncMulticastAddress), Constants.SyncDiscoveryPort),
-            new(IPAddress.Loopback, Constants.SyncDiscoveryPort)
-        };
+				SyncInstanceInfo? info = ParseAnnounce(result);
+				if (info != null && !found.ContainsKey(info.SessionToken))
+				{
+					found[info.SessionToken] = info;
+				}
+			}
 
-        try
-        {
-            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (nic.OperationalStatus != OperationalStatus.Up) continue;
-                foreach (var addr in nic.GetIPProperties().UnicastAddresses)
-                {
-                    if (addr.Address.AddressFamily != AddressFamily.InterNetwork || addr.IPv4Mask == null) continue;
-                    var ip = addr.Address.GetAddressBytes();
-                    var mask = addr.IPv4Mask.GetAddressBytes();
-                    var bc = new byte[4];
-                    for (var i = 0; i < 4; i++) bc[i] = (byte)(ip[i] | ~mask[i]);
-                    targets.Add(new IPEndPoint(new IPAddress(bc), Constants.SyncDiscoveryPort));
-                }
-            }
-        }
-        catch { }
+			return [.. found.Values.OrderBy(i => i.InstanceName, StringComparer.OrdinalIgnoreCase)];
+		}
 
-        return targets.DistinctBy(t => t.ToString());
-    }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		private SyncInstanceInfo? ParseAnnounce(UdpReceiveResult result)
+		{
+			try
+			{
+				JObject msg = JObject.Parse(Encoding.UTF8.GetString(result.Buffer));
+				if (msg["type"]?.ToString() != AnnounceType)
+				{
+					return null;
+				}
 
-    public async Task<string> PullAsync(SyncInstanceInfo instance, IProgress<long>? bytesProgress = null, CancellationToken cancel = default)
-    {
-        using var client = new TcpClient();
-        await client.ConnectAsync(instance.Host, instance.Port, cancel);
-        var stream = client.GetStream();
+				string session = msg["session"]?.ToString() ?? string.Empty;
+				if (session == _sessionToken)
+				{
+					return null;
+				}
 
-        var request = Encoding.UTF8.GetBytes(PullRequest + "\n");
-        await stream.WriteAsync(request, cancel);
-        await stream.FlushAsync(cancel);
+				int port = msg["port"]?.Value<int>() ?? 0;
+				return port <= 0
+					? null
+					: new SyncInstanceInfo(
+					session,
+					msg["instanceId"]?.ToString() ?? string.Empty,
+					msg["instanceName"]?.ToString() ?? "OpenSpeaker",
+					msg["version"]?.ToString() ?? string.Empty,
+					result.RemoteEndPoint.Address.ToString(),
+					port);
+			}
+			catch { return null; }
+		}
 
-        return await ReadFramedAsync(stream, bytesProgress, cancel);
-    }
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		private static IEnumerable<IPEndPoint> DiscoveryTargets()
+		{
+			List<IPEndPoint> targets =
+			[
+				new(IPAddress.Broadcast, Constants.SyncDiscoveryPort),
+				new(IPAddress.Parse(Constants.SyncMulticastAddress), Constants.SyncDiscoveryPort),
+				new(IPAddress.Loopback, Constants.SyncDiscoveryPort)
+			];
 
-    private static async Task<string> ReadLineAsync(NetworkStream stream)
-    {
-        var sb = new StringBuilder();
-        var buf = new byte[1];
-        while (sb.Length < 256)
-        {
-            var n = await stream.ReadAsync(buf, 0, 1);
-            if (n == 0) break;
-            if (buf[0] == (byte)'\n') break;
-            sb.Append((char)buf[0]);
-        }
-        return sb.ToString().TrimEnd('\r');
-    }
+			try
+			{
+				foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
+				{
+					if (nic.OperationalStatus != OperationalStatus.Up)
+					{
+						continue;
+					}
 
-    private static async Task WriteFramedAsync(NetworkStream stream, string json)
-    {
-        var body = Encoding.UTF8.GetBytes(json);
-        var header = new byte[8];
-        BitConverter.TryWriteBytes(header, (long)body.Length);
-        await stream.WriteAsync(header);
-        await stream.WriteAsync(body);
-        await stream.FlushAsync();
-    }
+					foreach (UnicastIPAddressInformation addr in nic.GetIPProperties().UnicastAddresses)
+					{
+						if (addr.Address.AddressFamily != AddressFamily.InterNetwork || addr.IPv4Mask == null)
+						{
+							continue;
+						}
 
-    private static async Task<string> ReadFramedAsync(NetworkStream stream, IProgress<long>? progress, CancellationToken cancel)
-    {
-        var header = await ReadExactAsync(stream, 8, cancel);
-        var length = BitConverter.ToInt64(header);
-        if (length <= 0 || length > MaxPayloadBytes)
-            throw new InvalidOperationException("Invalid sync payload size.");
+						byte[] ip = addr.Address.GetAddressBytes();
+						byte[] mask = addr.IPv4Mask.GetAddressBytes();
+						byte[] bc = new byte[4];
+						for (int i = 0; i < 4; i++)
+						{
+							bc[i] = (byte)(ip[i] | ~mask[i]);
+						}
 
-        var body = new byte[length];
-        var read = 0;
-        while (read < length)
-        {
-            var n = await stream.ReadAsync(body.AsMemory(read, (int)(length - read)), cancel);
-            if (n == 0) throw new EndOfStreamException("Connection closed before the sync payload was fully received.");
-            read += n;
-            progress?.Report(read);
-        }
-        return Encoding.UTF8.GetString(body);
-    }
+						targets.Add(new IPEndPoint(new IPAddress(bc), Constants.SyncDiscoveryPort));
+					}
+				}
+			}
+			catch { }
 
-    private static async Task<byte[]> ReadExactAsync(NetworkStream stream, int count, CancellationToken cancel)
-    {
-        var buf = new byte[count];
-        var read = 0;
-        while (read < count)
-        {
-            var n = await stream.ReadAsync(buf.AsMemory(read, count - read), cancel);
-            if (n == 0) throw new EndOfStreamException("Connection closed unexpectedly.");
-            read += n;
-        }
-        return buf;
-    }
+			return targets.DistinctBy(t => t.ToString());
+		}
 
-    public void Dispose() => Stop();
+		public static async Task<string> PullAsync(SyncInstanceInfo instance, IProgress<long>? bytesProgress = null, CancellationToken cancel = default)
+		{
+			using TcpClient client = new();
+			await client.ConnectAsync(instance.Host, instance.Port, cancel).ConfigureAwait(true);
+			NetworkStream stream = client.GetStream();
+
+			byte[] request = Encoding.UTF8.GetBytes(PullRequest + "\n");
+			await stream.WriteAsync(request, cancel).ConfigureAwait(true);
+			await stream.FlushAsync(cancel).ConfigureAwait(true);
+
+			return await ReadFramedAsync(stream, bytesProgress, cancel).ConfigureAwait(true);
+		}
+
+		private static async Task<string> ReadLineAsync(NetworkStream stream)
+		{
+			StringBuilder sb = new();
+			byte[] buf = new byte[1];
+			while (sb.Length < 256)
+			{
+				int n = await stream.ReadAsync(buf.AsMemory(0, 1)).ConfigureAwait(true);
+				if (n == 0)
+				{
+					break;
+				}
+
+				if (buf[0] == (byte)'\n')
+				{
+					break;
+				}
+
+				_ = sb.Append((char)buf[0]);
+			}
+			return sb.ToString().TrimEnd('\r');
+		}
+
+		private static async Task WriteFramedAsync(NetworkStream stream, string json)
+		{
+			byte[] body = Encoding.UTF8.GetBytes(json);
+			byte[] header = new byte[8];
+			_ = BitConverter.TryWriteBytes(header, (long)body.Length);
+			await stream.WriteAsync(header).ConfigureAwait(true);
+			await stream.WriteAsync(body).ConfigureAwait(true);
+			await stream.FlushAsync().ConfigureAwait(true);
+		}
+
+		private static async Task<string> ReadFramedAsync(NetworkStream stream, IProgress<long>? progress, CancellationToken cancel)
+		{
+			byte[] header = await ReadExactAsync(stream, 8, cancel).ConfigureAwait(true);
+			long length = BitConverter.ToInt64(header);
+			if (length is <= 0 or > MaxPayloadBytes)
+			{
+				throw new InvalidOperationException("Invalid sync payload size.");
+			}
+
+			byte[] body = new byte[length];
+			int read = 0;
+			while (read < length)
+			{
+				int n = await stream.ReadAsync(body.AsMemory(read, (int)(length - read)), cancel).ConfigureAwait(true);
+				if (n == 0)
+				{
+					throw new EndOfStreamException("Connection closed before the sync payload was fully received.");
+				}
+
+				read += n;
+				progress?.Report(read);
+			}
+			return Encoding.UTF8.GetString(body);
+		}
+
+		private static async Task<byte[]> ReadExactAsync(NetworkStream stream, int count, CancellationToken cancel)
+		{
+			byte[] buf = new byte[count];
+			int read = 0;
+			while (read < count)
+			{
+				int n = await stream.ReadAsync(buf.AsMemory(read, count - read), cancel).ConfigureAwait(true);
+				if (n == 0)
+				{
+					throw new EndOfStreamException("Connection closed unexpectedly.");
+				}
+
+				read += n;
+			}
+			return buf;
+		}
+
+		public void Dispose()
+		{
+			Stop();
+		}
+	}
 }

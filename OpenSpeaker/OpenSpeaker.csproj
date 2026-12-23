@@ -28,7 +28,7 @@
     <PackageReference Include="Microsoft.CognitiveServices.Speech" Version="1.40.0" />
     <PackageReference Include="AWSSDK.Polly" Version="3.7.400" />
     <PackageReference Include="Google.Cloud.TextToSpeech.V1" Version="3.8.0" />
-    <PackageReference Include="System.Net.Http.WinHttpHandler" Version="10.0.9" />
+    <PackageReference Include="System.Net.Http.WinHttpHandler" Version="10.0.16" />
     <PackageReference Include="System.Speech" Version="8.0.0" />
     <PackageReference Include="TwitchLib.Api" Version="3.10.1" />
     <PackageReference Include="TwitchLib.EventSub.Websockets" Version="0.8.0" />

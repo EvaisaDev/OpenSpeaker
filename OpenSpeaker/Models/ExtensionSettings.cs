@@ -1,7 +1,9 @@
-namespace OpenSpeaker.Models;
-public class ExtensionSettings
+namespace OpenSpeaker.Models
 {
-    public int Id { get; set; }
-    public string ExtensionId { get; set; } = string.Empty;
-    public Dictionary<string, string> Values { get; set; } = new();
+	internal sealed class ExtensionSettings
+	{
+		public int Id { get; set; }
+		public string ExtensionId { get; set; } = string.Empty;
+		public Dictionary<string, string> Values { get; set; } = [];
+	}
 }

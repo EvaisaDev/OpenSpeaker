@@ -1,71 +1,86 @@
-using System.IO;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Net.Http;
-using NAudio.Wave;
 using Newtonsoft.Json.Linq;
 using OpenSpeaker.Infrastructure.Http;
 using OpenSpeaker.Models;
-namespace OpenSpeaker.TTS.Engines;
-
-public class AcapelaEngine : ITtsEngine
+namespace OpenSpeaker.Speech.TTS.Engines
 {
-    private static readonly IReadOnlyList<EngineParameterDef> Schema = new[]
-    {
-        EngineParameterDef.Slider("rate", "Rate", 60, 240, 10, 100),
-        EngineParameterDef.Slider("pitch", "Pitch", 0, 200, 10, 100)
-    };
+	internal sealed class AcapelaEngine : ITtsEngine
+	{
+		private static readonly IReadOnlyList<EngineParameterDef> Schema =
+		[
+			EngineParameterDef.Slider("rate", "Rate", 60, 240, 10, 100),
+			EngineParameterDef.Slider("pitch", "Pitch", 0, 200, 10, 100)
+		];
 
-    private string _account = string.Empty;
-    private string _password = string.Empty;
-    private string _appName = string.Empty;
-    private readonly HttpClient _http = HttpClientFactory.GetClient("acapela", "https://vaas.acapela-cloud.com");
+		private string _account = string.Empty;
+		private string _password = string.Empty;
+		private string _appName = string.Empty;
+		[SuppressMessage("Reliability", "CA2213", Justification = "Shared client owned by HttpClientFactory.")]
+		private readonly HttpClient _http = HttpClientFactory.GetClient("acapela", "https://vaas.acapela-cloud.com");
 
-    public string EngineId => EngineIds.Acapela;
-    public bool IsConfigured => !string.IsNullOrEmpty(_account) && !string.IsNullOrEmpty(_password);
+		public string EngineId => EngineIds.Acapela;
+		public bool IsConfigured => !string.IsNullOrEmpty(_account) && !string.IsNullOrEmpty(_password);
 
-    public IReadOnlyList<EngineParameterDef> GetParameters() => Schema;
+		public IReadOnlyList<EngineParameterDef> GetParameters()
+		{
+			return Schema;
+		}
 
-    public void Configure(string configJson)
-    {
-        var obj = JObject.Parse(configJson);
-        _account = obj["account"]?.Value<string>() ?? string.Empty;
-        _password = obj["password"]?.Value<string>() ?? string.Empty;
-        _appName = obj["applicationName"]?.Value<string>() ?? "OpenSpeaker";
-    }
+		public void Configure(string configJson)
+		{
+			JObject obj = JObject.Parse(configJson);
+			_account = obj["account"]?.Value<string>() ?? string.Empty;
+			_password = obj["password"]?.Value<string>() ?? string.Empty;
+			_appName = obj["applicationName"]?.Value<string>() ?? "OpenSpeaker";
+		}
 
-    public async Task<AudioData> SynthesizeAsync(string text, string voiceId, SynthParams parameters)
-    {
-        if (!IsConfigured) return AudioData.Empty;
+		public async Task<AudioData> SynthesizeAsync(string text, string voiceId, SynthParams parameters)
+		{
+			if (!IsConfigured)
+			{
+				return AudioData.Empty;
+			}
 
-        var formData = new Dictionary<string, string>
-        {
-            ["req_loginID"] = _account,
-            ["req_passwd"] = _password,
-            ["req_vers"] = "2",
-            ["req_snd_id"] = _appName,
-            ["req_voice"] = voiceId,
-            ["req_text"] = text,
-            ["req_spd"] = parameters.Int("rate", 100).ToString(),
-            ["req_vct"] = parameters.Int("pitch", 100).ToString(),
-            ["req_vol"] = "100",
-            ["req_snd_type"] = "MP3"
-        };
+			Dictionary<string, string> formData = new()
+			{
+				["req_loginID"] = _account,
+				["req_passwd"] = _password,
+				["req_vers"] = "2",
+				["req_snd_id"] = _appName,
+				["req_voice"] = voiceId,
+				["req_text"] = text,
+				["req_spd"] = parameters.Int("rate", 100).ToString(CultureInfo.CurrentCulture),
+				["req_vct"] = parameters.Int("pitch", 100).ToString(CultureInfo.CurrentCulture),
+				["req_vol"] = "100",
+				["req_snd_type"] = "MP3"
+			};
 
-        var response = await _http.PostAsync("/Services/Synthesizer", new FormUrlEncodedContent(formData));
-        if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"Acapela TTS failed ({(int)response.StatusCode})");
+			using FormUrlEncodedContent content = new(formData);
+			HttpResponseMessage response = await _http.PostAsync(new Uri("/Services/Synthesizer", UriKind.Relative), content).ConfigureAwait(true);
+			if (!response.IsSuccessStatusCode)
+			{
+				throw new HttpRequestException($"Acapela TTS failed ({(int)response.StatusCode})");
+			}
 
-        var json = await response.Content.ReadAsStringAsync();
-        var obj2 = JObject.Parse(json);
-        var sndUrl = obj2["snd_url"]?.Value<string>() ?? string.Empty;
-        if (string.IsNullOrEmpty(sndUrl))
-            throw new InvalidOperationException($"Acapela TTS: no snd_url in response: {json}");
+			string json = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+			JObject obj2 = JObject.Parse(json);
+			string sndUrl = obj2["snd_url"]?.Value<string>() ?? string.Empty;
+			if (string.IsNullOrEmpty(sndUrl))
+			{
+				throw new InvalidOperationException($"Acapela TTS: no snd_url in response: {json}");
+			}
 
-        var mp3Bytes = await _http.GetByteArrayAsync(sndUrl);
-        return await AudioDecoder.DecodeAsync(mp3Bytes);
-    }
+			byte[] mp3Bytes = await _http.GetByteArrayAsync(new Uri(sndUrl, UriKind.RelativeOrAbsolute)).ConfigureAwait(true);
+			return await AudioDecoder.DecodeAsync(mp3Bytes).ConfigureAwait(true);
+		}
 
-    public Task<IReadOnlyList<VoiceInfo>> GetVoicesAsync() =>
-        Task.FromResult<IReadOnlyList<VoiceInfo>>(Array.Empty<VoiceInfo>());
+		public Task<IReadOnlyList<VoiceInfo>> GetVoicesAsync()
+		{
+			return Task.FromResult<IReadOnlyList<VoiceInfo>>([]);
+		}
 
-    public void Dispose() { }
+		public void Dispose() { }
+	}
 }

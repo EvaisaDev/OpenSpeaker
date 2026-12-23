@@ -1,34 +1,38 @@
 using LiteDB;
 using OpenSpeaker.Models;
-namespace OpenSpeaker.Data;
-
-public class WordDictionaryRepository
+namespace OpenSpeaker.Data
 {
-	private readonly DatabaseContext _db;
-	private volatile List<WordDictionaryEntry>? _cache;
-
-	public WordDictionaryRepository(DatabaseContext db) { _db = db; }
-
-	public List<WordDictionaryEntry> GetAll() =>
-		_cache ??= _db.WordDictionary.FindAll().ToList();
-
-	public void Insert(WordDictionaryEntry e)
+	internal sealed class WordDictionaryRepository(DatabaseContext db)
 	{
-		_db.WordDictionary.Insert(e);
-		_cache = null;
-	}
+		private readonly DatabaseContext _db = db;
+		private volatile List<WordDictionaryEntry>? _cache;
 
-	public void Upsert(WordDictionaryEntry e)
-	{
-		_db.WordDictionary.Upsert(e);
-		_cache = null;
-	}
+		public List<WordDictionaryEntry> GetAll()
+		{
+			return _cache ??= [.. _db.WordDictionary.FindAll()];
+		}
 
-	public void Delete(ObjectId id)
-	{
-		_db.WordDictionary.Delete(id);
-		_cache = null;
-	}
+		public void Insert(WordDictionaryEntry e)
+		{
+			_ = _db.WordDictionary.Insert(e);
+			_cache = null;
+		}
 
-	public void Invalidate() => _cache = null;
+		public void Upsert(WordDictionaryEntry e)
+		{
+			_ = _db.WordDictionary.Upsert(e);
+			_cache = null;
+		}
+
+		public void Delete(ObjectId id)
+		{
+			_ = _db.WordDictionary.Delete(id);
+			_cache = null;
+		}
+
+		public void Invalidate()
+		{
+			_cache = null;
+		}
+	}
 }

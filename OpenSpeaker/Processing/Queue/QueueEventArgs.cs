@@ -1,8 +1,10 @@
 using OpenSpeaker.Models;
-namespace OpenSpeaker.Queue;
-public class QueueItemEventArgs : EventArgs
+namespace OpenSpeaker.Processing.Queue
 {
-    public TtsQueueItem Item { get; init; } = new();
-    public string? OutputFilePath { get; init; }
-    public TimeSpan Duration { get; init; }
+	internal sealed class QueueItemEventArgs : EventArgs
+	{
+		public TtsQueueItem Item { get; init; } = new();
+		public string? OutputFilePath { get; init; }
+		public TimeSpan Duration { get; init; }
+	}
 }

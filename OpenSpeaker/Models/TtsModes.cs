@@ -1,6 +1,8 @@
-namespace OpenSpeaker.Models;
-public static class TtsModes
+namespace OpenSpeaker.Models
 {
-    public const string Everything = "everything";
-    public const string Command = "command";
+	internal static class TtsModes
+	{
+		public const string Everything = "everything";
+		public const string Command = "command";
+	}
 }

@@ -1,7 +1,9 @@
-namespace OpenSpeaker.Twitch.TwitchEventArgs;
-public class GoalEventArgs : EventArgs
+namespace OpenSpeaker.Integrations.Twitch.TwitchEventArgs
 {
-    public string Type { get; init; } = string.Empty;
-    public int CurrentAmount { get; init; }
-    public int TargetAmount { get; init; }
+	internal sealed class GoalEventArgs : EventArgs
+	{
+		public string Type { get; init; } = string.Empty;
+		public int CurrentAmount { get; init; }
+		public int TargetAmount { get; init; }
+	}
 }

@@ -1,7 +1,9 @@
-using OpenSpeaker.TTS;
-namespace OpenSpeaker.Audio;
-public interface IAudioPlayer : IDisposable
+using OpenSpeaker.Speech.TTS;
+namespace OpenSpeaker.Speech.Audio
 {
-    Task PlayAsync(AudioData audio, string deviceId, int volume);
-    void Stop();
+	internal interface IAudioPlayer : IDisposable
+	{
+		Task PlayAsync(AudioData audio, string deviceId, int volume);
+		void Stop();
+	}
 }

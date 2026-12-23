@@ -1,201 +1,221 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Navigation;
-namespace OpenSpeaker.Views;
-
-public partial class ChangelogWindow : System.Windows.Window
+namespace OpenSpeaker.Presentation.Views
 {
-    private static readonly Regex InlinePattern = new(
-        @"\*\*(?<bold>.+?)\*\*|(?<!\*)\*(?<italic>[^*]+?)\*(?!\*)|`(?<code>.+?)`|\[(?<linkText>.+?)\]\((?<linkUrl>.+?)\)",
-        RegexOptions.Compiled);
+	internal sealed partial class ChangelogWindow : System.Windows.Window
+	{
+		[GeneratedRegex(@"^\s*([-*_])(\s*\1){2,}\s*$")]
+		private static partial Regex HorizontalRuleRegex();
+		[GeneratedRegex(@"^\s*[-*+]\s+(.*)$")]
+		private static partial Regex BulletRegex();
 
-    public ChangelogWindow(string version, string markdown)
-    {
-        InitializeComponent();
-        VersionLabel.Text = "Updated to v" + version;
-        Render(markdown);
-    }
+		[GeneratedRegex(@"\*\*(?<bold>.+?)\*\*|(?<!\*)\*(?<italic>[^*]+?)\*(?!\*)|`(?<code>.+?)`|\[(?<linkText>.+?)\]\((?<linkUrl>.+?)\)")]
+		private static partial Regex InlinePattern();
 
-    private void Render(string markdown)
-    {
-        foreach (var rawLine in markdown.Replace("\r\n", "\n").Split('\n'))
-        {
-            var line = rawLine.TrimEnd();
+		public ChangelogWindow(string version, string markdown)
+		{
+			InitializeComponent();
+			VersionLabel.Text = "Updated to v" + version;
+			Render(markdown);
+		}
 
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                ContentPanel.Children.Add(new Border { Height = 6 });
-                continue;
-            }
+		private void Render(string markdown)
+		{
+			foreach (string rawLine in markdown.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+			{
+				string line = rawLine.TrimEnd();
 
-            if (char.IsWhiteSpace(line[0]))
-            {
-                ContentPanel.Children.Add(Indented(line.TrimStart()));
-                continue;
-            }
+				if (string.IsNullOrWhiteSpace(line))
+				{
+					_ = ContentPanel.Children.Add(new Border { Height = 6 });
+					continue;
+				}
 
-            if (Regex.IsMatch(line, @"^\s*([-*_])(\s*\1){2,}\s*$"))
-            {
-                ContentPanel.Children.Add(new Border
-                {
-                    Height = 1,
-                    Margin = new Thickness(0, 8, 0, 8),
-                    Background = (System.Windows.Media.Brush?)TryFindResource("BorderBrush0")
-                });
-                continue;
-            }
+				if (char.IsWhiteSpace(line[0]))
+				{
+					_ = ContentPanel.Children.Add(Indented(line.TrimStart()));
+					continue;
+				}
 
-            if (line.StartsWith("### "))
-            {
-                ContentPanel.Children.Add(Header(line.Substring(4), 14, new Thickness(0, 8, 0, 2)));
-                continue;
-            }
+				if (HorizontalRuleRegex().IsMatch(line))
+				{
+					_ = ContentPanel.Children.Add(new Border
+					{
+						Height = 1,
+						Margin = new Thickness(0, 8, 0, 8),
+						Background = (System.Windows.Media.Brush?)TryFindResource("BorderBrush0")
+					});
+					continue;
+				}
 
-            if (line.StartsWith("## "))
-            {
-                ContentPanel.Children.Add(Header(line.Substring(3), 16, new Thickness(0, 10, 0, 4)));
-                continue;
-            }
+				if (line.StartsWith("### ", StringComparison.CurrentCulture))
+				{
+					_ = ContentPanel.Children.Add(Header(line[4..], 14, new Thickness(0, 8, 0, 2)));
+					continue;
+				}
 
-            if (line.StartsWith("# "))
-            {
-                ContentPanel.Children.Add(Header(line.Substring(2), 18, new Thickness(0, 10, 0, 4)));
-                continue;
-            }
+				if (line.StartsWith("## ", StringComparison.CurrentCulture))
+				{
+					_ = ContentPanel.Children.Add(Header(line[3..], 16, new Thickness(0, 10, 0, 4)));
+					continue;
+				}
 
-            if (line.StartsWith("> "))
-            {
-                ContentPanel.Children.Add(Quote(line.Substring(2)));
-                continue;
-            }
+				if (line.StartsWith("# ", StringComparison.CurrentCulture))
+				{
+					_ = ContentPanel.Children.Add(Header(line[2..], 18, new Thickness(0, 10, 0, 4)));
+					continue;
+				}
 
-            var bullet = Regex.Match(line, @"^\s*[-*+]\s+(.*)$");
-            if (bullet.Success)
-            {
-                ContentPanel.Children.Add(Bullet(bullet.Groups[1].Value));
-                continue;
-            }
+				if (line.StartsWith("> ", StringComparison.CurrentCulture))
+				{
+					_ = ContentPanel.Children.Add(Quote(line[2..]));
+					continue;
+				}
 
-            ContentPanel.Children.Add(Paragraph(line));
-        }
-    }
+				Match bullet = BulletRegex().Match(line);
+				if (bullet.Success)
+				{
+					_ = ContentPanel.Children.Add(Bullet(bullet.Groups[1].Value));
+					continue;
+				}
 
-    private static TextBlock Header(string text, double size, Thickness margin)
-    {
-        var tb = new TextBlock
-        {
-            FontSize = size,
-            FontWeight = FontWeights.Bold,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = margin
-        };
-        AddInlines(tb.Inlines, text);
-        return tb;
-    }
+				_ = ContentPanel.Children.Add(Paragraph(line));
+			}
+		}
 
-    private static TextBlock Paragraph(string text)
-    {
-        var tb = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 2) };
-        AddInlines(tb.Inlines, text);
-        return tb;
-    }
+		private static TextBlock Header(string text, double size, Thickness margin)
+		{
+			TextBlock tb = new()
+			{
+				FontSize = size,
+				FontWeight = FontWeights.Bold,
+				TextWrapping = TextWrapping.Wrap,
+				Margin = margin
+			};
+			AddInlines(tb.Inlines, text);
+			return tb;
+		}
 
-    private TextBlock Quote(string text)
-    {
-        var tb = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(8, 2, 0, 2),
-            Foreground = (System.Windows.Media.Brush?)TryFindResource("TextSecondary")
-                ?? (System.Windows.Media.Brush?)TryFindResource("TextPrimary")
-        };
-        AddInlines(tb.Inlines, text);
-        return tb;
-    }
+		private static TextBlock Paragraph(string text)
+		{
+			TextBlock tb = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 2) };
+			AddInlines(tb.Inlines, text);
+			return tb;
+		}
 
-    private TextBlock Indented(string text)
-    {
-        var tb = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(22, 1, 0, 2),
-            Foreground = (System.Windows.Media.Brush?)TryFindResource("TextSecondary")
-                ?? (System.Windows.Media.Brush?)TryFindResource("TextPrimary")
-        };
-        AddInlines(tb.Inlines, text);
-        return tb;
-    }
+		private TextBlock Quote(string text)
+		{
+			TextBlock tb = new()
+			{
+				TextWrapping = TextWrapping.Wrap,
+				Margin = new Thickness(8, 2, 0, 2),
+				Foreground = (System.Windows.Media.Brush?)TryFindResource("TextSecondary")
+					?? (System.Windows.Media.Brush?)TryFindResource("TextPrimary")
+			};
+			AddInlines(tb.Inlines, text);
+			return tb;
+		}
 
-    private Grid Bullet(string text)
-    {
-        var grid = new Grid { Margin = new Thickness(2, 1, 0, 1) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		private TextBlock Indented(string text)
+		{
+			TextBlock tb = new()
+			{
+				TextWrapping = TextWrapping.Wrap,
+				Margin = new Thickness(22, 1, 0, 2),
+				Foreground = (System.Windows.Media.Brush?)TryFindResource("TextSecondary")
+					?? (System.Windows.Media.Brush?)TryFindResource("TextPrimary")
+			};
+			AddInlines(tb.Inlines, text);
+			return tb;
+		}
 
-        var dot = new TextBlock { Text = "•", Margin = new Thickness(0, 0, 8, 0) };
-        Grid.SetColumn(dot, 0);
+		private static Grid Bullet(string text)
+		{
+			Grid grid = new() { Margin = new Thickness(2, 1, 0, 1) };
+			grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+			grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var body = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        AddInlines(body.Inlines, text);
-        Grid.SetColumn(body, 1);
+			TextBlock dot = new() { Text = "•", Margin = new Thickness(0, 0, 8, 0) };
+			Grid.SetColumn(dot, 0);
 
-        grid.Children.Add(dot);
-        grid.Children.Add(body);
-        return grid;
-    }
+			TextBlock body = new() { TextWrapping = TextWrapping.Wrap };
+			AddInlines(body.Inlines, text);
+			Grid.SetColumn(body, 1);
 
-    private static void AddInlines(InlineCollection target, string text)
-    {
-        var pos = 0;
-        foreach (Match m in InlinePattern.Matches(text))
-        {
-            if (m.Index > pos)
-                target.Add(new Run(text.Substring(pos, m.Index - pos)));
+			_ = grid.Children.Add(dot);
+			_ = grid.Children.Add(body);
+			return grid;
+		}
 
-            if (m.Groups["bold"].Success)
-            {
-                var bold = new Bold();
-                AddInlines(bold.Inlines, m.Groups["bold"].Value);
-                target.Add(bold);
-            }
-            else if (m.Groups["italic"].Success)
-            {
-                var italic = new Italic();
-                AddInlines(italic.Inlines, m.Groups["italic"].Value);
-                target.Add(italic);
-            }
-            else if (m.Groups["code"].Success)
-            {
-                target.Add(new Run(m.Groups["code"].Value) { FontFamily = new System.Windows.Media.FontFamily("Consolas") });
-            }
-            else if (m.Groups["linkText"].Success)
-            {
-                var link = new Hyperlink { NavigateUri = TryUri(m.Groups["linkUrl"].Value) };
-                AddInlines(link.Inlines, m.Groups["linkText"].Value);
-                link.RequestNavigate += OnNavigate;
-                target.Add(link);
-            }
+		private static void AddInlines(InlineCollection target, string text)
+		{
+			int pos = 0;
+			foreach (Match m in InlinePattern().Matches(text))
+			{
+				if (m.Index > pos)
+				{
+					target.Add(new Run(text[pos..m.Index]));
+				}
 
-            pos = m.Index + m.Length;
-        }
+				if (m.Groups["bold"].Success)
+				{
+					Bold bold = new();
+					AddInlines(bold.Inlines, m.Groups["bold"].Value);
+					target.Add(bold);
+				}
+				else if (m.Groups["italic"].Success)
+				{
+					Italic italic = new();
+					AddInlines(italic.Inlines, m.Groups["italic"].Value);
+					target.Add(italic);
+				}
+				else if (m.Groups["code"].Success)
+				{
+					target.Add(new Run(m.Groups["code"].Value) { FontFamily = new System.Windows.Media.FontFamily("Consolas") });
+				}
+				else if (m.Groups["linkText"].Success)
+				{
+					Hyperlink link = new() { NavigateUri = TryUri(m.Groups["linkUrl"].Value) };
+					AddInlines(link.Inlines, m.Groups["linkText"].Value);
+					link.RequestNavigate += OnNavigate;
+					target.Add(link);
+				}
 
-        if (pos < text.Length)
-            target.Add(new Run(text.Substring(pos)));
-    }
+				pos = m.Index + m.Length;
+			}
 
-    private static System.Uri? TryUri(string value)
-        => System.Uri.TryCreate(value, System.UriKind.Absolute, out var uri) ? uri : null;
+			if (pos < text.Length)
+			{
+				target.Add(new Run(text[pos..]));
+			}
+		}
 
-    private static void OnNavigate(object sender, RequestNavigateEventArgs e)
-    {
-        if (e.Uri == null) return;
-        try { Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); }
-        catch { }
-        e.Handled = true;
-    }
+		private static System.Uri? TryUri(string value)
+		{
+			return System.Uri.TryCreate(value, System.UriKind.Absolute, out Uri? uri) ? uri : null;
+		}
 
-    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+		[SuppressMessage("Design", "CA1031", Justification = "Broad catch is intentional: failures are logged or ignored so the app keeps running.")]
+		private static void OnNavigate(object sender, RequestNavigateEventArgs e)
+		{
+			if (e.Uri == null)
+			{
+				return;
+			}
+
+			try { _ = Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); }
+			catch { }
+			e.Handled = true;
+		}
+
+		private void Close_Click(object sender, RoutedEventArgs e)
+		{
+			Close();
+		}
+	}
 }

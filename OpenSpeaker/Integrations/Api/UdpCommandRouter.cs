@@ -1,109 +1,109 @@
+using System.Globalization;
 using OpenSpeaker.Data;
-using OpenSpeaker.Queue;
+using OpenSpeaker.Processing.Queue;
 using OpenSpeaker.Services;
-using OpenSpeaker.Users;
-namespace OpenSpeaker.Api;
-
-public class UdpCommandRouter
+using OpenSpeaker.Services.Users;
+namespace OpenSpeaker.Integrations.Api
 {
-    private readonly ITtsOrchestrator _orchestrator;
-    private readonly ITtsQueue _queue;
-    private readonly UserService _userService;
-    private readonly SettingsRepository _settingsRepo;
-    private readonly VoiceGateService _voiceGateService;
-    private readonly EventConfigRepository _eventConfigRepo;
+	internal sealed class UdpCommandRouter(
+		ITtsOrchestrator orchestrator,
+		ITtsQueue queue,
+		UserService userService,
+		SettingsRepository settingsRepo,
+		VoiceGateService voiceGateService)
+	{
+		private readonly ITtsOrchestrator _orchestrator = orchestrator;
+		private readonly ITtsQueue _queue = queue;
+		private readonly UserService _userService = userService;
+		private readonly SettingsRepository _settingsRepo = settingsRepo;
+		private readonly VoiceGateService _voiceGateService = voiceGateService;
 
-    public UdpCommandRouter(
-        ITtsOrchestrator orchestrator,
-        ITtsQueue queue,
-        UserService userService,
-        SettingsRepository settingsRepo,
-        VoiceGateService voiceGateService,
-        EventConfigRepository eventConfigRepo)
-    {
-        _orchestrator = orchestrator;
-        _queue = queue;
-        _userService = userService;
-        _settingsRepo = settingsRepo;
-        _voiceGateService = voiceGateService;
-        _eventConfigRepo = eventConfigRepo;
-    }
+		public async Task RouteAsync(UdpBaseRequest request)
+		{
+			switch (request.Command.ToLower(CultureInfo.CurrentCulture))
+			{
+				case "speak":
+					if (request is UdpSpeakRequest speakReq)
+					{
+						_ = await _orchestrator.SpeakAsync(speakReq.Message, speakReq.Voice).ConfigureAwait(true);
+					}
 
-    public async Task RouteAsync(UdpBaseRequest request)
-    {
-        switch (request.Command.ToLower())
-        {
-            case "speak":
-                var speakReq = request as UdpSpeakRequest;
-                if (speakReq != null)
-                    await _orchestrator.SpeakAsync(speakReq.Message, speakReq.Voice);
-                break;
+					break;
 
-            case "stop":
-                _orchestrator.Stop();
-                break;
+				case "stop":
+					_orchestrator.Stop();
+					break;
 
-            case "enable":
-            case "on":
-                _orchestrator.SetEnabled(true);
-                break;
+				case "enable":
+				case "on":
+					_orchestrator.SetEnabled(true);
+					break;
 
-            case "disable":
-            case "off":
-                _orchestrator.SetEnabled(false);
-                break;
+				case "disable":
+				case "off":
+					_orchestrator.SetEnabled(false);
+					break;
 
-            case "pause":
-                _orchestrator.Pause();
-                break;
+				case "pause":
+					_orchestrator.Pause();
+					break;
 
-            case "resume":
-                _orchestrator.Resume();
-                break;
+				case "resume":
+					_orchestrator.Resume();
+					break;
 
-            case "clear":
-                _orchestrator.Clear();
-                break;
+				case "clear":
+					_orchestrator.Clear();
+					break;
 
-            case "events":
-                var eventsReq = request as UdpEventsRequest;
-                if (eventsReq != null)
-                {
-                    var enabled = eventsReq.State.ToLower() == "on";
-                    _settingsRepo.Update(s => s.EventsEnabled = enabled);
-                }
-                break;
+				case "events":
+					if (request is UdpEventsRequest eventsReq)
+					{
+						bool enabled = eventsReq.State.Equals("on", StringComparison.OrdinalIgnoreCase);
+						_settingsRepo.Update(s => s.EventsEnabled = enabled);
+					}
+					break;
 
-            case "profile":
-                var profileReq = request as UdpProfileRequest;
-                if (profileReq != null)
-                    _voiceGateService.ActivateProfile(profileReq.Profile);
-                break;
+				case "profile":
+					if (request is UdpProfileRequest profileReq)
+					{
+						_voiceGateService.ActivateProfile(profileReq.Profile);
+					}
 
-            case "reg":
-                var regReq = request as UdpRegRequest;
-                if (regReq != null)
-                    await _userService.SetRegularAsync(regReq.User, regReq.Mode.ToLower() == "add");
-                break;
+					break;
 
-            case "set":
-                var setReq = request as UdpSetRequest;
-                if (setReq != null)
-                {
-                    if (setReq.Method.ToLower() == "nickname")
-                        await _userService.SetNicknameAsync(setReq.Username, setReq.Nickname);
-                }
-                break;
+				case "reg":
+					if (request is UdpRegRequest regReq)
+					{
+						await _userService.SetRegularAsync(regReq.User, regReq.Mode.Equals("add", StringComparison.OrdinalIgnoreCase)).ConfigureAwait(true);
+					}
 
-            case "assign":
-                var assignReq = request as UdpAssignRequest;
-                if (assignReq != null && assignReq.Method.ToLower() == "last")
-                {
-                    var (voiceId, engineId) = _queue.LastUsedVoice;
-                    if (!string.IsNullOrEmpty(voiceId))
-                        await _userService.AssignLastVoiceAsync(assignReq.Username, voiceId, engineId);
-                }
-                break;
-        }
-    }
+					break;
+
+				case "set":
+					if (request is UdpSetRequest setReq)
+					{
+						if (setReq.Method.Equals("nickname", StringComparison.OrdinalIgnoreCase))
+						{
+							await _userService.SetNicknameAsync(setReq.Username, setReq.Nickname).ConfigureAwait(true);
+						}
+					}
+					break;
+
+				case "assign":
+					if (request is UdpAssignRequest assignReq && assignReq.Method.Equals("last", StringComparison.OrdinalIgnoreCase))
+					{
+						(string? voiceId, string? engineId) = _queue.LastUsedVoice;
+						if (!string.IsNullOrEmpty(voiceId))
+						{
+							await _userService.AssignLastVoiceAsync(assignReq.Username, voiceId, engineId).ConfigureAwait(true);
+						}
+					}
+					break;
+
+				default:
+					break;
+			}
+		}
+	}
 }

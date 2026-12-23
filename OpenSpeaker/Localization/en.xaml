@@ -260,7 +260,6 @@
     <sys:String x:Key="Btn.RemoveReward">Remove Reward</sys:String>
     <sys:String x:Key="Btn.Login">Login</sys:String>
     <sys:String x:Key="Btn.Logout">Logout</sys:String>
-    <sys:String x:Key="Btn.Forget">Forget</sys:String>
     <sys:String x:Key="Btn.AddProfile">Add Profile</sys:String>
     <sys:String x:Key="Btn.IgnoreArrow">›</sys:String>
     <sys:String x:Key="Btn.UnignoreArrow">‹</sys:String>
@@ -372,8 +371,7 @@
     <sys:String x:Key="Tip.TwitchLogin">Connect your Twitch account via browser OAuth authentication.</sys:String>
     <sys:String x:Key="Tip.BotLogin">Connect a separate bot account (used only to send command replies). Log into the bot account in the browser when prompted.</sys:String>
     <sys:String x:Key="Tip.BotLogout">Disconnect the bot account. Command replies will fall back to your main account.</sys:String>
-    <sys:String x:Key="Tip.TwitchLogout">Disconnect from Twitch but keep credentials stored for later.</sys:String>
-    <sys:String x:Key="Tip.TwitchForget">Permanently remove all stored Twitch credentials.</sys:String>
+    <sys:String x:Key="Tip.TwitchLogout">Log out and remove the stored Twitch account.</sys:String>
     <sys:String x:Key="Tip.ChatClientToggle">Start or stop the IRC chat connection for reading messages.</sys:String>
     <sys:String x:Key="Tip.EventSubToggle">Start or stop the EventSub WebSocket connection for Twitch events.</sys:String>
 

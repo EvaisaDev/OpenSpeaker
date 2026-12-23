@@ -1,42 +1,54 @@
+using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using NAudio.Wave;
-using OpenSpeaker.TTS;
-namespace OpenSpeaker.Audio;
-
-public class WavFileSaver
+using OpenSpeaker.Speech.TTS;
+namespace OpenSpeaker.Speech.Audio
 {
-    public string Save(AudioData audio, string folder, IReadOnlyList<string> paramValues, string? aliasName, string? username)
-    {
-        if (audio.IsEmpty) return string.Empty;
-        if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
-
-        var ts         = DateTime.Now.ToString("yyyyMMddTHHmmss");
-        var id         = "_" + GenerateId();
-        var paramPart  = paramValues.Count > 0 ? string.Join("-", paramValues.Select(Sanitize)) + "-" : string.Empty;
-        var aliasPart  = string.IsNullOrEmpty(aliasName) ? string.Empty : Sanitize(aliasName) + "-";
-        var userPart   = string.IsNullOrEmpty(username)  ? string.Empty : Sanitize(username);
-        var suffix     = (paramPart + aliasPart + userPart).TrimEnd('-');
-        var fileName   = $"{ts}{id}-{suffix}.wav";
-        var path       = Path.Combine(folder, fileName);
-
-		SaveTo(audio, path);
-
-        return path;
-    }
-
-	public void SaveTo(AudioData audio, string path)
+	internal static class WavFileSaver
 	{
-		using var ms     = new MemoryStream(audio.Samples);
-		using var reader = new RawSourceWaveStream(ms, audio.Format);
-		WaveFileWriter.CreateWaveFile(path, reader);
+		public static string Save(AudioData audio, string folder, IReadOnlyList<string> paramValues, string? aliasName, string? username)
+		{
+			if (audio.IsEmpty)
+			{
+				return string.Empty;
+			}
+
+			if (!Directory.Exists(folder))
+			{
+				_ = Directory.CreateDirectory(folder);
+			}
+
+			string ts = DateTime.Now.ToString("yyyyMMddTHHmmss", CultureInfo.CurrentCulture);
+			string id = "_" + GenerateId();
+			string paramPart = paramValues.Count > 0 ? string.Join("-", paramValues.Select(Sanitize)) + "-" : string.Empty;
+			string aliasPart = string.IsNullOrEmpty(aliasName) ? string.Empty : Sanitize(aliasName) + "-";
+			string userPart = string.IsNullOrEmpty(username) ? string.Empty : Sanitize(username);
+			string suffix = (paramPart + aliasPart + userPart).TrimEnd('-');
+			string fileName = $"{ts}{id}-{suffix}.wav";
+			string path = Path.Combine(folder, fileName);
+
+			SaveTo(audio, path);
+
+			return path;
+		}
+
+		public static void SaveTo(AudioData audio, string path)
+		{
+			using MemoryStream ms = new(audio.Samples);
+			using RawSourceWaveStream reader = new(ms, audio.Format);
+			WaveFileWriter.CreateWaveFile(path, reader);
+		}
+
+		private static string GenerateId()
+		{
+			const string chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+			return new string([.. Enumerable.Range(0, 8).Select(_ => chars[RandomNumberGenerator.GetInt32(chars.Length)])]);
+		}
+
+		private static string Sanitize(string s)
+		{
+			return string.Concat(s.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+		}
 	}
-
-    private static string GenerateId()
-    {
-        const string chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-        return new string(Enumerable.Range(0, 8).Select(_ => chars[Random.Shared.Next(chars.Length)]).ToArray());
-    }
-
-    private static string Sanitize(string s) =>
-        string.Concat(s.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 }

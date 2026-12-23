@@ -1,75 +1,90 @@
 using OpenSpeaker.Data;
 using OpenSpeaker.Models;
-using OpenSpeaker.Queue;
-using OpenSpeaker.Text;
-namespace OpenSpeaker.Services;
-
-public class TtsOrchestrator : ITtsOrchestrator
+using OpenSpeaker.Processing.Queue;
+using OpenSpeaker.Processing.Text;
+namespace OpenSpeaker.Services
 {
-    private readonly ITtsQueue _queue;
-    private readonly SettingsRepository _settingsRepo;
-    private readonly MessageSanitizer _sanitizer;
+	internal sealed class TtsOrchestrator(ITtsQueue queue, SettingsRepository settingsRepo, MessageSanitizer sanitizer) : ITtsOrchestrator
+	{
+		private readonly ITtsQueue _queue = queue;
+		private readonly SettingsRepository _settingsRepo = settingsRepo;
+		private readonly MessageSanitizer _sanitizer = sanitizer;
 
-    public bool IsEnabled => _settingsRepo.GetSettings().Enabled;
+		public bool IsEnabled => _settingsRepo.GetSettings().Enabled;
 
-    public TtsOrchestrator(ITtsQueue queue, SettingsRepository settingsRepo, MessageSanitizer sanitizer)
-    {
-        _queue = queue;
-        _settingsRepo = settingsRepo;
-        _sanitizer = sanitizer;
-    }
+		public async Task<string?> SpeakAsync(string text, string voiceAliasName, bool applyBadWordFilter = true, bool silent = false, bool delay = false, Action<string>? onQueued = null)
+		{
+			AppSettings settings = _settingsRepo.GetSettings();
+			if (!settings.Enabled)
+			{
+				return null;
+			}
 
-    public async Task<string?> SpeakAsync(string text, string voiceAliasName, bool applyBadWordFilter = true, bool silent = false, bool delay = false, Action<string>? onQueued = null)
-    {
-        var settings = _settingsRepo.GetSettings();
-        if (!settings.Enabled) return null;
+			string sanitized = applyBadWordFilter ? _sanitizer.Sanitize(text, true) : text;
+			if (string.IsNullOrWhiteSpace(sanitized))
+			{
+				return null;
+			}
 
-        var sanitized = applyBadWordFilter ? _sanitizer.Sanitize(text, true) : text;
-        if (string.IsNullOrWhiteSpace(sanitized)) return null;
+			string? resultPath = null;
+			TtsQueueItem item = new()
+			{
+				Text = sanitized,
+				VoiceAliasName = voiceAliasName,
+				IsSilent = silent
+			};
+			onQueued?.Invoke(item.SpeechId);
 
-        string? resultPath = null;
-        var item = new TtsQueueItem
-        {
-            Text = sanitized,
-            VoiceAliasName = voiceAliasName,
-            IsSilent = silent
-        };
-        onQueued?.Invoke(item.SpeechId);
+			if (delay)
+			{
+				TaskCompletionSource<string?> tcs = new();
+				void handler(object? s, QueueItemEventArgs e)
+				{
+					if (e.Item == item)
+					{
+						_queue.ItemCompleted -= handler;
+						_ = tcs.TrySetResult(e.OutputFilePath);
+					}
+				}
 
-        if (delay)
-        {
-            var tcs = new TaskCompletionSource<string?>();
-            EventHandler<OpenSpeaker.Queue.QueueItemEventArgs>? handler = null;
-            handler = (s, e) =>
-            {
-                if (e.Item == item)
-                {
-                    _queue.ItemCompleted -= handler;
-                    tcs.TrySetResult(e.OutputFilePath);
-                }
-            };
-            _queue.ItemCompleted += handler;
-            _queue.Enqueue(item);
+				_queue.ItemCompleted += handler;
+				_queue.Enqueue(item);
 
-            var timeoutTask = Task.Delay(TimeSpan.FromSeconds(Core.Constants.SpeakTimeoutSeconds));
-            var completedTask = await Task.WhenAny(tcs.Task, timeoutTask);
-            resultPath = completedTask == tcs.Task ? tcs.Task.Result : null;
-        }
-        else
-        {
-            _queue.Enqueue(item);
-        }
+				Task timeoutTask = Task.Delay(TimeSpan.FromSeconds(Core.Constants.SpeakTimeoutSeconds));
+				Task completedTask = await Task.WhenAny(tcs.Task, timeoutTask).ConfigureAwait(true);
+				resultPath = completedTask == tcs.Task ? await tcs.Task.ConfigureAwait(true) : null;
+			}
+			else
+			{
+				_queue.Enqueue(item);
+			}
 
-        return resultPath;
-    }
+			return resultPath;
+		}
 
-    public void Pause() => _queue.Pause();
-    public void Resume() => _queue.Resume();
-    public void Clear() => _queue.Clear();
-    public void Stop() => _queue.Stop();
+		public void Pause()
+		{
+			_queue.Pause();
+		}
 
-    public void SetEnabled(bool enabled)
-    {
-        _settingsRepo.Update(s => s.Enabled = enabled);
-    }
+		public void Resume()
+		{
+			_queue.Resume();
+		}
+
+		public void Clear()
+		{
+			_queue.Clear();
+		}
+
+		public void Stop()
+		{
+			_queue.Stop();
+		}
+
+		public void SetEnabled(bool enabled)
+		{
+			_settingsRepo.Update(s => s.Enabled = enabled);
+		}
+	}
 }

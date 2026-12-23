@@ -1,50 +1,47 @@
 using OpenSpeaker.Data;
 using OpenSpeaker.Models;
-using OpenSpeaker.Queue;
-using OpenSpeaker.Users;
-namespace OpenSpeaker.Chat;
-
-public class CustomCommandHandler : IChatCommandHandler
+using OpenSpeaker.Processing.Queue;
+namespace OpenSpeaker.Processing.Chat
 {
-    private readonly CustomCommandRepository _repo;
-    private readonly PermissionChecker _permissionChecker;
-    private readonly ITtsQueue _queue;
+	internal sealed class CustomCommandHandler(
+		CustomCommandRepository repo,
+		ITtsQueue queue) : IChatCommandHandler
+	{
+		private readonly CustomCommandRepository _repo = repo;
+		private readonly ITtsQueue _queue = queue;
 
-    public CustomCommandHandler(
-        CustomCommandRepository repo,
-        PermissionChecker permissionChecker,
-        ITtsQueue queue)
-    {
-        _repo = repo;
-        _permissionChecker = permissionChecker;
-        _queue = queue;
-    }
+		public Task<bool> HandleAsync(string twitchId, string username, List<string> roles, string rawMessage)
+		{
+			IEnumerable<CustomCommand> commands = _repo.GetAll().Where(c => c.Enabled);
+			foreach (CustomCommand? cmd in commands)
+			{
+				if (!rawMessage.StartsWith(cmd.Trigger, StringComparison.OrdinalIgnoreCase))
+				{
+					continue;
+				}
 
-    public Task<bool> HandleAsync(string twitchId, string username, List<string> roles, string rawMessage)
-    {
-        var commands = _repo.GetAll().Where(c => c.Enabled);
-        foreach (var cmd in commands)
-        {
-            if (!rawMessage.StartsWith(cmd.Trigger, StringComparison.OrdinalIgnoreCase))
-                continue;
+				if (!cmd.AllowedRoles.Any(roles.Contains) && !roles.Contains(UserRoles.Broadcaster))
+				{
+					return Task.FromResult(false);
+				}
 
-            if (!cmd.AllowedRoles.Any(r => roles.Contains(r)) && !roles.Contains(UserRoles.Broadcaster))
-                return Task.FromResult(false);
+				string text = rawMessage[cmd.Trigger.Length..].Trim();
+				if (string.IsNullOrEmpty(text))
+				{
+					return Task.FromResult(true);
+				}
 
-            var text = rawMessage.Substring(cmd.Trigger.Length).Trim();
-            if (string.IsNullOrEmpty(text))
-                return Task.FromResult(true);
+				_queue.Enqueue(new TtsQueueItem
+				{
+					Text = text,
+					VoiceAliasName = cmd.VoiceAliasName,
+					UserId = twitchId
+				});
 
-            _queue.Enqueue(new TtsQueueItem
-            {
-                Text = text,
-                VoiceAliasName = cmd.VoiceAliasName,
-                UserId = twitchId
-            });
+				return Task.FromResult(true);
+			}
 
-            return Task.FromResult(true);
-        }
-
-        return Task.FromResult(false);
-    }
+			return Task.FromResult(false);
+		}
+	}
 }

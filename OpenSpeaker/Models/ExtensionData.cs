@@ -1,8 +1,10 @@
-namespace OpenSpeaker.Models;
-public class ExtensionData
+namespace OpenSpeaker.Models
 {
-    public int Id { get; set; }
-    public string ExtensionId { get; set; } = string.Empty;
-    public string Key { get; set; } = string.Empty;
-    public string Value { get; set; } = string.Empty;
+	internal sealed class ExtensionData
+	{
+		public int Id { get; set; }
+		public string ExtensionId { get; set; } = string.Empty;
+		public string Key { get; set; } = string.Empty;
+		public string Value { get; set; } = string.Empty;
+	}
 }

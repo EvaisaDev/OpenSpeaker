@@ -1,7 +1,9 @@
-namespace OpenSpeaker.Audio;
-public class AudioDeviceInfo
+namespace OpenSpeaker.Speech.Audio
 {
-    public string Id { get; init; } = string.Empty;
-    public string Name { get; init; } = string.Empty;
-    public bool IsDefault { get; init; } = false;
+	internal sealed class AudioDeviceInfo
+	{
+		public string Id { get; init; } = string.Empty;
+		public string Name { get; init; } = string.Empty;
+		public bool IsDefault { get; init; }
+	}
 }

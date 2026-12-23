@@ -1,66 +1,74 @@
 using System.IO;
 using NAudio.Wave;
-using OpenSpeaker.TTS;
-namespace OpenSpeaker.Audio;
-
-public class NAudioPlayer : IAudioPlayer
+using OpenSpeaker.Speech.TTS;
+namespace OpenSpeaker.Speech.Audio
 {
-    private WaveOutEvent? _currentOutput;
-    private readonly object _lock = new();
+	internal sealed class NAudioPlayer : IAudioPlayer
+	{
+		private WaveOutEvent? _currentOutput;
+		private readonly object _lock = new();
 
-    public async Task PlayAsync(AudioData audio, string deviceId, int volume)
-    {
-        if (audio.IsEmpty) return;
+		public async Task PlayAsync(AudioData audio, string deviceId, int volume)
+		{
+			if (audio.IsEmpty)
+			{
+				return;
+			}
 
-        Stop();
+			Stop();
 
-        var output = new WaveOutEvent();
+			WaveOutEvent output = new();
 
-        if (int.TryParse(deviceId, out var deviceNumber))
-            output.DeviceNumber = deviceNumber;
+			if (int.TryParse(deviceId, out int deviceNumber))
+			{
+				output.DeviceNumber = deviceNumber;
+			}
 
-        output.Volume = Math.Clamp(volume / 100f, 0f, 1f);
+			output.Volume = Math.Clamp(volume / 100f, 0f, 1f);
 
-        lock (_lock)
-        {
-            _currentOutput = output;
-        }
+			lock (_lock)
+			{
+				_currentOutput = output;
+			}
 
-        var tcs = new TaskCompletionSource<bool>();
-        output.PlaybackStopped += (_, _) => tcs.TrySetResult(true);
+			TaskCompletionSource<bool> tcs = new();
+			output.PlaybackStopped += (_, _) => tcs.TrySetResult(true);
 
-        audio = AudioGain.Apply(audio, Math.Clamp(volume, 0, 100));
-        using var ms = new MemoryStream(audio.Samples);
-        using var provider = new RawSourceWaveStream(ms, audio.Format);
-        output.Init(provider);
-        output.Play();
+			audio = AudioGain.Apply(audio, Math.Clamp(volume, 0, 100));
+			using MemoryStream ms = new(audio.Samples);
+			using RawSourceWaveStream provider = new(ms, audio.Format);
+			output.Init(provider);
+			output.Play();
 
-        await tcs.Task;
+			_ = await tcs.Task.ConfigureAwait(true);
 
-        lock (_lock)
-        {
-            if (ReferenceEquals(_currentOutput, output))
-                _currentOutput = null;
-        }
+			lock (_lock)
+			{
+				if (ReferenceEquals(_currentOutput, output))
+				{
+					_currentOutput = null;
+				}
+			}
 
-        output.Dispose();
-    }
+			output.Dispose();
+		}
 
-    public void Stop()
-    {
-        lock (_lock)
-        {
-            _currentOutput?.Stop();
-        }
-    }
+		public void Stop()
+		{
+			lock (_lock)
+			{
+				_currentOutput?.Stop();
+			}
+		}
 
-    public void Dispose()
-    {
-        Stop();
-        lock (_lock)
-        {
-            _currentOutput?.Dispose();
-            _currentOutput = null;
-        }
-    }
+		public void Dispose()
+		{
+			Stop();
+			lock (_lock)
+			{
+				_currentOutput?.Dispose();
+				_currentOutput = null;
+			}
+		}
+	}
 }

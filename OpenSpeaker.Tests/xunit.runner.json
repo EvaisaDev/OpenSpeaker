@@ -1,0 +1,5 @@
+{
+	"parallelizeTestCollections": false,
+	"diagnosticMessages": false,
+	"longRunningTestSeconds": 20
+}

@@ -1,11 +1,13 @@
 using LiteDB;
 using OpenSpeaker.Models;
-namespace OpenSpeaker.TTS;
-public class EngineConfig
+namespace OpenSpeaker.Speech.TTS
 {
-    [BsonId]
-    public ObjectId Id { get; set; } = ObjectId.NewObjectId();
-    public string EngineId { get; set; } = EngineIds.Sapi5;
-    public bool Enabled { get; set; } = false;
-    public string ConfigJson { get; set; } = "{}";
+	internal sealed class EngineConfig
+	{
+		[BsonId]
+		public ObjectId Id { get; set; } = ObjectId.NewObjectId();
+		public string EngineId { get; set; } = EngineIds.Sapi5;
+		public bool Enabled { get; set; }
+		public string ConfigJson { get; set; } = "{}";
+	}
 }

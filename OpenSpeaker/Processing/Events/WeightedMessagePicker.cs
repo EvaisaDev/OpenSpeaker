@@ -1,25 +1,31 @@
+using System.Security.Cryptography;
 using OpenSpeaker.Models;
-namespace OpenSpeaker.Events;
-
-public class WeightedMessagePicker
+namespace OpenSpeaker.Processing.Events
 {
-    private readonly Random _rng = new();
+	internal static class WeightedMessagePicker
+	{
+		public static EventMessage? Pick(IEnumerable<EventMessage> messages)
+		{
+			List<EventMessage> enabled = [.. messages.Where(m => m.Enabled && m.Weight > 0)];
+			if (enabled.Count == 0)
+			{
+				return null;
+			}
 
-    public EventMessage? Pick(IEnumerable<EventMessage> messages)
-    {
-        var enabled = messages.Where(m => m.Enabled && m.Weight > 0).ToList();
-        if (enabled.Count == 0) return null;
+			int totalWeight = enabled.Sum(m => m.Weight);
+			int roll = RandomNumberGenerator.GetInt32(0, totalWeight);
 
-        var totalWeight = enabled.Sum(m => m.Weight);
-        var roll = _rng.Next(0, totalWeight);
+			int cumulative = 0;
+			foreach (EventMessage msg in enabled)
+			{
+				cumulative += msg.Weight;
+				if (roll < cumulative)
+				{
+					return msg;
+				}
+			}
 
-        int cumulative = 0;
-        foreach (var msg in enabled)
-        {
-            cumulative += msg.Weight;
-            if (roll < cumulative) return msg;
-        }
-
-        return enabled.Last();
-    }
+			return enabled.Last();
+		}
+	}
 }

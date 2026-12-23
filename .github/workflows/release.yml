@@ -25,6 +25,9 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Test
+        run: dotnet test OpenSpeaker.Tests/OpenSpeaker.Tests.csproj --blame-hang-timeout 2m
+
       - name: Determine version
         id: version
         shell: pwsh

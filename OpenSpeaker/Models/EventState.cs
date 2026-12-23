@@ -1,7 +1,9 @@
-namespace OpenSpeaker.Models;
-public class EventState
+namespace OpenSpeaker.Models
 {
-    public bool Enabled { get; set; } = true;
-    public int MinRaidViewers { get; set; } = 0;
-    public int MinBits { get; set; } = 0;
+	internal sealed class EventState
+	{
+		public bool Enabled { get; set; } = true;
+		public int MinRaidViewers { get; set; }
+		public int MinBits { get; set; }
+	}
 }

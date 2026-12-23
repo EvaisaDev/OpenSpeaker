@@ -1,5 +1,7 @@
-namespace OpenSpeaker.Events;
-public interface IEventProcessor
+namespace OpenSpeaker.Processing.Events
 {
-    Task ProcessAsync(string eventType, Dictionary<string, string> variables, string? aliasOverride = null);
+	internal interface IEventProcessor
+	{
+		Task ProcessAsync(string eventType, Dictionary<string, string> variables, string? aliasOverride = null);
+	}
 }

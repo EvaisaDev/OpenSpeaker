@@ -1,14 +1,16 @@
 using System.Text.RegularExpressions;
-namespace OpenSpeaker.Text;
-
-public class VariableSubstitutor
+namespace OpenSpeaker.Processing.Text
 {
-    private static readonly Regex Placeholder = new(@"%(\w+)%", RegexOptions.Compiled);
+	internal static partial class VariableSubstitutor
+	{
+		[GeneratedRegex(@"%(\w+)%")]
+		private static partial Regex Placeholder();
 
-    public string Substitute(string template, Dictionary<string, string> variables)
-    {
-        var lookup = new Dictionary<string, string>(variables, StringComparer.OrdinalIgnoreCase);
-        return Placeholder.Replace(template, m =>
-            lookup.TryGetValue(m.Groups[1].Value, out var value) ? value : m.Value);
-    }
+		public static string Substitute(string template, Dictionary<string, string> variables)
+		{
+			Dictionary<string, string> lookup = new(variables, StringComparer.OrdinalIgnoreCase);
+			return Placeholder().Replace(template, m =>
+				lookup.TryGetValue(m.Groups[1].Value, out string? value) ? value : m.Value);
+		}
+	}
 }

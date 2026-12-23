@@ -1,6 +1,8 @@
-namespace OpenSpeaker.Models;
-public class ProfileManifest
+namespace OpenSpeaker.Models
 {
-    public string ActiveProfile { get; set; } = "Default";
-    public List<string> Profiles { get; set; } = new() { "Default" };
+	internal sealed class ProfileManifest
+	{
+		public string ActiveProfile { get; set; } = "Default";
+		public List<string> Profiles { get; set; } = ["Default"];
+	}
 }

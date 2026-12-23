@@ -1,5 +1,7 @@
-namespace OpenSpeaker.Models;
-public class UdpServerSettings
+namespace OpenSpeaker.Models
 {
-    public bool AutoStart { get; set; } = true;
+	internal sealed class UdpServerSettings
+	{
+		public bool AutoStart { get; set; } = true;
+	}
 }

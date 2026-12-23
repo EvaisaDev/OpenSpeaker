@@ -1,20 +1,27 @@
-using LiteDB;
+using System.Diagnostics.CodeAnalysis;
 using OpenSpeaker.Models;
-namespace OpenSpeaker.Data;
-
-public class UserRepository : LiteDbRepository<UserRecord>
+namespace OpenSpeaker.Data
 {
-    public UserRepository(DatabaseContext db) : base(db.Users) { }
+	internal sealed class UserRepository(DatabaseContext db) : LiteDbRepository<UserRecord>(db.Users)
+	{
+		public UserRecord? FindByTwitchId(string twitchId)
+		{
+			return _collection.FindOne(u => u.TwitchId == twitchId);
+		}
 
-    public UserRecord? FindByTwitchId(string twitchId) =>
-        _collection.FindOne(u => u.TwitchId == twitchId);
+		[SuppressMessage("Globalization", "CA1304", Justification = "LiteDB translates this expression to LOWER().")]
+		[SuppressMessage("Globalization", "CA1311", Justification = "LiteDB translates this expression to LOWER().")]
+		[SuppressMessage("Performance", "CA1862", Justification = "LiteDB translates this expression to LOWER().")]
+		[SuppressMessage("Globalization", "CA1308", Justification = "Usernames are stored and indexed in lowercase.")]
+		public UserRecord? FindByUsername(string username)
+		{
+			string name = username.TrimStart('@').ToLowerInvariant();
+			return _collection.FindOne(u => u.Username.ToLower() == name);
+		}
 
-    public UserRecord? FindByUsername(string username)
-    {
-        var name = username.TrimStart('@').ToLowerInvariant();
-        return _collection.FindOne(u => u.Username.ToLower() == name);
-    }
-
-    public List<UserRecord> GetIgnored() =>
-        _collection.Find(u => u.IsIgnored).ToList();
+		public List<UserRecord> GetIgnored()
+		{
+			return [.. _collection.Find(u => u.IsIgnored)];
+		}
+	}
 }

@@ -1,23 +1,27 @@
 using System.IO;
 using NAudio.Wave;
-namespace OpenSpeaker.TTS;
-
-public static class AudioDecoder
+namespace OpenSpeaker.Speech.TTS
 {
-    public static async Task<AudioData> DecodeAsync(byte[] bytes, string format = "mp3")
-    {
-        if (bytes == null || bytes.Length == 0) return AudioData.Empty;
+	internal static class AudioDecoder
+	{
+		public static async Task<AudioData> DecodeAsync(byte[] bytes, string format = "mp3")
+		{
+			if (bytes == null || bytes.Length == 0)
+			{
+				return AudioData.Empty;
+			}
 
-        using var ms = new MemoryStream(bytes);
-        WaveStream reader = format.ToLowerInvariant() == "wav"
-            ? (WaveStream)new WaveFileReader(ms)
-            : new Mp3FileReader(ms);
-        using (reader)
-        using (var pcmStream = WaveFormatConversionStream.CreatePcmStream(reader))
-        using (var pcmMs = new MemoryStream())
-        {
-            await pcmStream.CopyToAsync(pcmMs);
-            return new AudioData { Samples = pcmMs.ToArray(), Format = pcmStream.WaveFormat };
-        }
-    }
+			using MemoryStream ms = new(bytes);
+			WaveStream reader = format.Equals("wav", StringComparison.OrdinalIgnoreCase)
+				? new WaveFileReader(ms)
+				: new Mp3FileReader(ms);
+			using (reader)
+			using (WaveStream pcmStream = WaveFormatConversionStream.CreatePcmStream(reader))
+			using (MemoryStream pcmMs = new())
+			{
+				await pcmStream.CopyToAsync(pcmMs).ConfigureAwait(true);
+				return new AudioData { Samples = pcmMs.ToArray(), Format = pcmStream.WaveFormat };
+			}
+		}
+	}
 }

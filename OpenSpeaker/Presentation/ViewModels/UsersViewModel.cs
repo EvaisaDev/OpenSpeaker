@@ -1,128 +1,190 @@
 using System.Collections.ObjectModel;
-using System.Windows;
 using OpenSpeaker.Data;
 using OpenSpeaker.Models;
-namespace OpenSpeaker.ViewModels;
-
-public class UsersViewModel : BaseViewModel
+namespace OpenSpeaker.Presentation.ViewModels
 {
-    private readonly UserRepository _repo;
-    private readonly VoiceAliasRepository _aliasRepo;
-    private static readonly TimeSpan PresenceWindow = TimeSpan.FromHours(1);
+	internal sealed class UsersViewModel : BaseViewModel
+	{
+		private readonly UserRepository _repo;
+		private readonly VoiceAliasRepository _aliasRepo;
+		private static readonly TimeSpan PresenceWindow = TimeSpan.FromHours(1);
+		private static readonly TimeSpan ActivityRefreshDelay = TimeSpan.FromSeconds(2);
+		private volatile bool _activityDirty;
+		private int _activityRefreshRunning;
 
-    private bool _hideNotPresent = true;
-    public bool HideNotPresent
-    {
-        get => _hideNotPresent;
-        set { SetField(ref _hideNotPresent, value); Refresh(); }
-    }
+		public Action? ActivityRefreshed { get; set; }
 
-    private List<UserRecord> _allUsers = new();
-    private List<UserRecord> _allUsersUnfiltered = new();
-    public IReadOnlyList<UserRecord> AllUsers => _allUsersUnfiltered;
-    private List<string> _allAliasNames = new();
-    public ObservableCollection<UserRecord> Users { get; } = new();
-    public ObservableCollection<string> AliasNames { get; } = new();
+		private bool _hideNotPresent = true;
+		public bool HideNotPresent
+		{
+			get => _hideNotPresent;
+			set { _ = SetField(ref _hideNotPresent, value); Refresh(); }
+		}
 
-    private List<string> _filteredAliasNames = new();
-    public List<string> FilteredAliasNames
-    {
-        get => _filteredAliasNames;
-        private set { _filteredAliasNames = value; OnPropertyChanged(); }
-    }
+		private List<UserRecord> _allUsers = [];
+		private List<UserRecord> _allUsersUnfiltered = [];
+		public IReadOnlyList<UserRecord> AllUsers => _allUsersUnfiltered;
+		private List<string> _allAliasNames = [];
+		public ObservableCollection<UserRecord> Users { get; } = [];
+		public ObservableCollection<string> AliasNames { get; } = [];
 
-    private string _aliasFilter = string.Empty;
-    public string AliasFilter
-    {
-        get => _aliasFilter;
-        set { SetField(ref _aliasFilter, value); ApplyAliasFilter(); }
-    }
+		private List<string> _filteredAliasNames = [];
+		public List<string> FilteredAliasNames
+		{
+			get => _filteredAliasNames;
+			private set { _filteredAliasNames = value; OnPropertyChanged(); }
+		}
 
-    private string _userFilter = string.Empty;
-    public string UserFilter
-    {
-        get => _userFilter;
-        set { SetField(ref _userFilter, value); ApplyFilter(); }
-    }
+		private string _aliasFilter = string.Empty;
+		public string AliasFilter
+		{
+			get => _aliasFilter;
+			set { _ = SetField(ref _aliasFilter, value); ApplyAliasFilter(); }
+		}
 
-    private UserRecord? _selectedUser;
-    public UserRecord? SelectedUser
-    {
-        get => _selectedUser;
-        set { SetField(ref _selectedUser, value); OnPropertyChanged(nameof(HasSelectedUser)); }
-    }
+		private string _userFilter = string.Empty;
+		public string UserFilter
+		{
+			get => _userFilter;
+			set { _ = SetField(ref _userFilter, value); ApplyFilter(); }
+		}
 
-    public bool HasSelectedUser => _selectedUser != null;
+		private UserRecord? _selectedUser;
+		public UserRecord? SelectedUser
+		{
+			get => _selectedUser;
+			set { _ = SetField(ref _selectedUser, value); OnPropertyChanged(nameof(HasSelectedUser)); }
+		}
 
-    public RelayCommand SaveUserCommand { get; }
+		public bool HasSelectedUser => _selectedUser != null;
 
-    public UsersViewModel(UserRepository repo, VoiceAliasRepository aliasRepo)
-    {
-        _repo = repo;
-        _aliasRepo = aliasRepo;
-        SaveUserCommand = new RelayCommand(SaveUser, () => SelectedUser != null);
-        RefreshAliases();
-        Refresh();
-    }
+		public RelayCommand SaveUserCommand { get; }
 
-    public void RefreshAliases()
-    {
-        AliasNames.Clear();
-        AliasNames.Add("<None>");
-        foreach (var a in _aliasRepo.GetAllSorted())
-            AliasNames.Add(a.Name);
-        _allAliasNames = AliasNames.ToList();
-        ApplyAliasFilter();
-    }
+		public UsersViewModel(UserRepository repo, VoiceAliasRepository aliasRepo)
+		{
+			_repo = repo;
+			_aliasRepo = aliasRepo;
+			SaveUserCommand = new RelayCommand(SaveUser, () => SelectedUser != null);
+			RefreshAliases();
+			Refresh();
+		}
 
-    private void ApplyAliasFilter()
-    {
-        FilteredAliasNames = string.IsNullOrEmpty(_aliasFilter)
-            ? _allAliasNames
-            : _allAliasNames.Where(n => n.Contains(_aliasFilter, StringComparison.OrdinalIgnoreCase)).ToList();
-    }
+		public void RefreshAliases()
+		{
+			AliasNames.Clear();
+			AliasNames.Add("<None>");
+			foreach (VoiceAlias a in _aliasRepo.GetAllSorted())
+			{
+				AliasNames.Add(a.Name);
+			}
 
-    public void Refresh()
-    {
-        var cutoff = DateTime.Now - PresenceWindow;
-        _allUsersUnfiltered = _repo.GetAll().OrderBy(u => u.Username).ToList();
-        _allUsers = _allUsersUnfiltered;
-        if (_hideNotPresent)
-            _allUsers = _allUsers.Where(u => u.LastActive >= cutoff).ToList();
-        ApplyFilter();
-    }
+			_allAliasNames = [.. AliasNames];
+			ApplyAliasFilter();
+		}
 
-    private void ApplyFilter()
-    {
-        var selected = _selectedUser;
-        var selectedId = selected?.TwitchId;
-        var filtered = string.IsNullOrEmpty(_userFilter)
-            ? _allUsers
-            : _allUsers.Where(u =>
-                (u.Username ?? "").Contains(_userFilter, StringComparison.OrdinalIgnoreCase) ||
-                (u.Nickname ?? "").Contains(_userFilter, StringComparison.OrdinalIgnoreCase));
-        Users.Clear();
-        foreach (var u in filtered)
-            Users.Add(u);
-        if (selectedId == null) return;
+		private void ApplyAliasFilter()
+		{
+			FilteredAliasNames = string.IsNullOrEmpty(_aliasFilter)
+				? _allAliasNames
+				: [.. _allAliasNames.Where(n => n.Contains(_aliasFilter, StringComparison.OrdinalIgnoreCase))];
+		}
 
-        var fresh = Users.FirstOrDefault(u => u.TwitchId == selectedId);
-        if (fresh == null || selected == null) { SelectedUser = fresh; return; }
+		public void Refresh()
+		{
+			ApplyUsers(LoadUsers());
+		}
 
-        selected.LastActive = fresh.LastActive;
-        selected.PastVoices = fresh.PastVoices;
-        Users[Users.IndexOf(fresh)] = selected;
-        SelectedUser = selected;
-    }
+		private List<UserRecord> LoadUsers()
+		{
+			return [.. _repo.GetAll().OrderBy(u => u.Username)];
+		}
 
-    public void OnChatMessage(string twitchId)
-    {
-        Application.Current?.Dispatcher.Invoke(Refresh);
-    }
+		private void ApplyUsers(List<UserRecord> users)
+		{
+			DateTime cutoff = DateTime.Now - PresenceWindow;
+			_allUsersUnfiltered = users;
+			_allUsers = _allUsersUnfiltered;
+			if (_hideNotPresent)
+			{
+				_allUsers = [.. _allUsers.Where(u => u.LastActive >= cutoff)];
+			}
 
-    private void SaveUser()
-    {
-        if (_selectedUser == null) return;
-        _repo.Upsert(_selectedUser);
-    }
+			ApplyFilter();
+		}
+
+		private void ApplyFilter()
+		{
+			UserRecord? selected = _selectedUser;
+			string? selectedId = selected?.TwitchId;
+			IEnumerable<UserRecord> filtered = string.IsNullOrEmpty(_userFilter)
+				? _allUsers
+				: _allUsers.Where(u =>
+					(u.Username ?? "").Contains(_userFilter, StringComparison.OrdinalIgnoreCase) ||
+					(u.Nickname ?? "").Contains(_userFilter, StringComparison.OrdinalIgnoreCase));
+			Users.Clear();
+			foreach (UserRecord? u in filtered)
+			{
+				Users.Add(u);
+			}
+
+			if (selectedId == null)
+			{
+				return;
+			}
+
+			UserRecord? fresh = Users.FirstOrDefault(u => u.TwitchId == selectedId);
+			if (fresh == null || selected == null) { SelectedUser = fresh; return; }
+
+			selected.LastActive = fresh.LastActive;
+			selected.PastVoices = fresh.PastVoices;
+			Users[Users.IndexOf(fresh)] = selected;
+			SelectedUser = selected;
+		}
+
+		public void OnChatMessage()
+		{
+			_activityDirty = true;
+			if (Interlocked.Exchange(ref _activityRefreshRunning, 1) == 0)
+			{
+				_ = Task.Run(RefreshFromActivityAsync);
+			}
+		}
+
+		private async Task RefreshFromActivityAsync()
+		{
+			try
+			{
+				while (_activityDirty)
+				{
+					await Task.Delay(ActivityRefreshDelay).ConfigureAwait(false);
+					_activityDirty = false;
+					List<UserRecord> users = LoadUsers();
+					if (Application.Current is not { } app)
+					{
+						return;
+					}
+
+					await app.Dispatcher.InvokeAsync(() =>
+					{
+						ApplyUsers(users);
+						ActivityRefreshed?.Invoke();
+					}, System.Windows.Threading.DispatcherPriority.Background);
+				}
+			}
+			finally
+			{
+				_ = Interlocked.Exchange(ref _activityRefreshRunning, 0);
+			}
+		}
+
+		private void SaveUser()
+		{
+			if (_selectedUser == null)
+			{
+				return;
+			}
+
+			_repo.Upsert(_selectedUser);
+		}
+	}
 }
